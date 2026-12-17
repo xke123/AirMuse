@@ -234,11 +234,18 @@ struct MotionStageTests {
         let savedScale = GlassInteractionCoordinator.shared.uiScale
         defer { GlassInteractionCoordinator.shared.uiScale = savedScale }
 
+        #expect(abs(OriginalDesignTokens.Scale.macDefault - 1.2) < 0.01)
+
         let (stage, playerCtrl, _, _, _) = makeStage()
         GlassInteractionCoordinator.shared.uiScale = 1.0
         let s1 = playerCtrl.playerSlotView.frame.size
         #expect(abs(s1.width - 330.0) < 0.5)
         #expect(abs(s1.height - 106.0) < 0.5)
+
+        GlassInteractionCoordinator.shared.uiScale = 1.2
+        let s12 = playerCtrl.playerSlotView.frame.size
+        #expect(abs(s12.width - 396.0) < 0.5)
+        #expect(abs(s12.height - 127.2) < 0.5)
 
         GlassInteractionCoordinator.shared.uiScale = 1.5
         let s15 = playerCtrl.playerSlotView.frame.size

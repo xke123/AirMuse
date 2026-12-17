@@ -8,11 +8,14 @@ import Foundation
 public enum OriginalDesignTokens {
 
     /// Supported UI scale presets.
-    /// - `1.0` = Exact 1:1 original AIRPLAY logical dimensions (330×106, 330×40)
-    /// - `1.5` = Default macOS Retina-comfortable scale (495×159, 495×60)
+    /// - `1.0` = Exact 1:1 original AIRPLAY logical dimensions (330×106, 330×30)
+    /// - `1.2` = Default macOS compact Retina scale (396×127, 396×36)
+    /// - `1.5` = Large Retina scale (495×159, 495×45)
     public enum Scale {
         public static let original1x: CGFloat = 1.0
-        public static let macDefault: CGFloat = 1.5
+        public static let compact12x: CGFloat = 1.2
+        public static let retina15x: CGFloat  = 1.5
+        public static let macDefault: CGFloat = 1.2
     }
 
     /// 1× Original logical geometry (DIP) before applying `uiScale`.

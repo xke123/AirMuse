@@ -18,6 +18,7 @@ open class PlayerWindow: NSPanel {
     private var originalModeItem: NSMenuItem?
     private var enhancedModeItem: NSMenuItem?
     private var scale1xItem: NSMenuItem?
+    private var scale12xItem: NSMenuItem?
     private var scale15xItem: NSMenuItem?
     private var topMostItem: NSMenuItem?
 
@@ -67,10 +68,13 @@ open class PlayerWindow: NSPanel {
         // UI Scale submenu
         let scaleMenu = NSMenu(title: "界面缩放")
         let s1x = NSMenuItem(title: "1.0× 原版逻辑尺寸 (330×106)", action: #selector(selectScale1x), keyEquivalent: "")
+        let s12x = NSMenuItem(title: "1.2× 默认精致尺寸 (396×127)", action: #selector(selectScale12x), keyEquivalent: "")
         let s15x = NSMenuItem(title: "1.5× Retina 舒适尺寸 (495×159)", action: #selector(selectScale15x), keyEquivalent: "")
         self.scale1xItem = s1x
+        self.scale12xItem = s12x
         self.scale15xItem = s15x
         scaleMenu.addItem(s1x)
+        scaleMenu.addItem(s12x)
         scaleMenu.addItem(s15x)
         let scaleRoot = NSMenuItem(title: "界面缩放比例", action: nil, keyEquivalent: "")
         scaleRoot.submenu = scaleMenu
@@ -89,8 +93,9 @@ open class PlayerWindow: NSPanel {
         let coord = GlassInteractionCoordinator.shared
         originalModeItem?.state = coord.renderMode == .original ? .on : .off
         enhancedModeItem?.state = coord.renderMode == .enhanced ? .on : .off
-        scale1xItem?.state = abs(coord.uiScale - 1.0) < 0.1 ? .on : .off
-        scale15xItem?.state = abs(coord.uiScale - 1.5) < 0.1 ? .on : .off
+        scale1xItem?.state = abs(coord.uiScale - 1.0) < 0.05 ? .on : .off
+        scale12xItem?.state = abs(coord.uiScale - 1.2) < 0.05 ? .on : .off
+        scale15xItem?.state = abs(coord.uiScale - 1.5) < 0.05 ? .on : .off
         topMostItem?.state = level == .floating ? .on : .off
     }
 
@@ -119,9 +124,15 @@ open class PlayerWindow: NSPanel {
         refreshMenuStates()
     }
 
+    @objc private func selectScale12x() {
+        GlassInteractionCoordinator.shared.resolutionMode = .retina4x
+        GlassInteractionCoordinator.shared.uiScale = OriginalDesignTokens.Scale.compact12x
+        refreshMenuStates()
+    }
+
     @objc private func selectScale15x() {
         GlassInteractionCoordinator.shared.resolutionMode = .retina4x
-        GlassInteractionCoordinator.shared.uiScale = OriginalDesignTokens.Scale.macDefault
+        GlassInteractionCoordinator.shared.uiScale = OriginalDesignTokens.Scale.retina15x
         refreshMenuStates()
     }
 

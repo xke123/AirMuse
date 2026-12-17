@@ -15,8 +15,13 @@ struct MotionInteractionAndContentTests {
     @Test("M03: PlayerView hover controls reject clicks when hidden and respond when hovered")
     func testPlayerHoverHitIsolation() {
         let savedRM = MotionAccessibility.shared.reduceMotionOverride
-        defer { MotionAccessibility.shared.reduceMotionOverride = savedRM }
+        let savedScale = GlassInteractionCoordinator.shared.uiScale
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.uiScale = savedScale
+        }
         MotionAccessibility.shared.reduceMotionOverride = true
+        GlassInteractionCoordinator.shared.uiScale = 1.5
 
         let player = PlayerView(frame: NSRect(x: 0, y: 0, width: 495, height: 159))
         player.layoutSubtreeIfNeeded()

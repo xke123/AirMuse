@@ -861,6 +861,7 @@ open class PlayerView: GlassSurface {
     private let ejectButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
 
     // Window buttons (Top Glass Bar)
+    private let uiScaleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let motionSpeedButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let glassStyleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let minimizeButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
@@ -1024,6 +1025,12 @@ open class PlayerView: GlassSurface {
         addSubview(volumeHUDView)
 
         // Top glass bar buttons
+        uiScaleButton.enableDarkHalo = false
+        uiScaleButton.onClick = { [weak self] in
+            self?.presentScalePopover()
+        }
+        controlsContainer.addSubview(uiScaleButton)
+
         motionSpeedButton.enableDarkHalo = false
         motionSpeedButton.onClick = { [weak self] in
             self?.presentMotionSpeedPopover()
@@ -1138,6 +1145,38 @@ open class PlayerView: GlassSurface {
         refreshGlassSurface(animateFocus: false)
     }
 
+    private func presentScalePopover() {
+        let coord = GlassInteractionCoordinator.shared
+        let presets: [(CGFloat, SkinResolutionMode, String)] = [
+            (OriginalDesignTokens.Scale.original1x, .original1x, "1.0× 原版尺寸 (330×106)"),
+            (OriginalDesignTokens.Scale.compact12x, .retina4x, "1.2× 默认尺寸 (396×127)"),
+            (OriginalDesignTokens.Scale.retina15x, .retina4x, "1.5× 大号尺寸 (495×159)")
+        ]
+        guard let win = window else {
+            let idx = presets.firstIndex { abs($0.0 - coord.uiScale) < 0.05 } ?? 1
+            let next = presets[(idx + 1) % presets.count]
+            coord.resolutionMode = next.1
+            coord.uiScale = next.0
+            reloadSprites()
+            return
+        }
+        let items = presets.map { scale, res, label in
+            GlassPopoverMenuItem(
+                id: "scale_\(scale)",
+                title: label,
+                isSelected: abs(coord.uiScale - scale) < 0.05,
+                action: { [weak self] in
+                    coord.resolutionMode = res
+                    coord.uiScale = scale
+                    self?.reloadSprites()
+                }
+            )
+        }
+        let rectInWin = uiScaleButton.convert(uiScaleButton.bounds, to: nil)
+        let screenRect = win.convertToScreen(rectInWin)
+        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
+    }
+
     private func presentMotionSpeedPopover() {
         let coord = GlassInteractionCoordinator.shared
         let presets: [(TimeInterval, String)] = [
@@ -1212,6 +1251,10 @@ open class PlayerView: GlassSurface {
         playPauseButton.setSymbol(name: isPlayingState ? "pause.fill" : "play.fill", pointSize: 16.5 * s, weight: .bold)
         nextButton.setSymbol(name: "forward.fill", pointSize: 13.5 * s, weight: .bold)
         applyFavoriteButtonSymbol(scale: s)
+
+        let scaleText = String(format: "%.1f×", s)
+        uiScaleButton.setSymbol(name: "aspectratio", pointSize: 9.0 * s, weight: .medium)
+        uiScaleButton.toolTip = "界面缩放倍率 (\(scaleText))"
 
         let speedSec = String(format: "%.1fs", GlassInteractionCoordinator.shared.modeSequenceTotalDuration)
         motionSpeedButton.setSymbol(name: "timer", pointSize: 9.0 * s, weight: .medium)
@@ -1697,6 +1740,7 @@ open class PlayerView: GlassSurface {
         minimizeButton.frame = NSRect(x: miniModeButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         glassStyleButton.frame = NSRect(x: minimizeButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         motionSpeedButton.frame = NSRect(x: glassStyleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
+        uiScaleButton.frame = NSRect(x: motionSpeedButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
 
         // 4. Bottom glass bar panel & source buttons
         let botBarBtnY = (capH - wbSize) * 0.5
@@ -1716,10 +1760,10 @@ open class PlayerView: GlassSurface {
 
         if !isMiniStrip {
             topAuroraFogView.setPlume(
-                for: [motionSpeedButton, glassStyleButton, minimizeButton, miniModeButton, topMostButton, quitButton],
+                for: [uiScaleButton, motionSpeedButton, glassStyleButton, minimizeButton, miniModeButton, topMostButton, quitButton],
                 alignment: .right,
                 anchorSpread: 10.0 * s,
-                tailLength: 74.0 * s,
+                tailLength: 82.0 * s,
                 peakAlpha: 1.0
             )
             let leftBotPlume = bottomAuroraFogView.makePlume(
