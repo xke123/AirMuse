@@ -58,9 +58,34 @@ open class PlayerWindowController: NSWindowController {
         progressTask?.cancel()
     }
 
+    private static let miniWidth1xKey = "AirMuse_MiniPlayerWidth1x"
+
+    /// Custom logical width (at 1× scale) for Mini mode; Normal mode stays fixed at `mainPlayerWidth`.
+    public var customMiniPlayerWidth1x: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: miniWidth1xKey)
+        let base = saved > 0 ? CGFloat(saved) : OriginalDesignTokens.BaseMetrics.mainPlayerWidth
+        return min(
+            OriginalDesignTokens.BaseMetrics.maxMainPlayerWidth,
+            max(OriginalDesignTokens.BaseMetrics.minMainPlayerWidth, base)
+        )
+    }() {
+        didSet {
+            let clamped = min(
+                OriginalDesignTokens.BaseMetrics.maxMainPlayerWidth,
+                max(OriginalDesignTokens.BaseMetrics.minMainPlayerWidth, customMiniPlayerWidth1x)
+            )
+            if clamped != customMiniPlayerWidth1x {
+                customMiniPlayerWidth1x = clamped
+                return
+            }
+            UserDefaults.standard.set(Double(clamped), forKey: Self.miniWidth1xKey)
+        }
+    }
+
     public func preferredPlayerSize(for scale: CGFloat, mini: Bool? = nil) -> NSSize {
         let useMini = mini ?? isMiniMode
-        let w = OriginalDesignTokens.BaseMetrics.mainPlayerWidth * scale
+        let width1x = useMini ? customMiniPlayerWidth1x : OriginalDesignTokens.BaseMetrics.mainPlayerWidth
+        let w = round(width1x * scale)
         let h = (useMini
             ? OriginalDesignTokens.BaseMetrics.miniBarStandardHeight
             : OriginalDesignTokens.BaseMetrics.mainPlayerHeight) * scale
@@ -99,17 +124,23 @@ open class PlayerWindowController: NSWindowController {
 
         let normalSize = preferredPlayerSize(for: scale, mini: false)
         let miniSize = preferredPlayerSize(for: scale, mini: true)
+        let boundsW = visualContainer.bounds.width
         let boundsH = visualContainer.bounds.height
 
-        // Pin both subviews to the top edge of visualContainer so controls clip cleanly instead of squishing
-        playerView.frame = NSRect(x: 0, y: boundsH - normalSize.height, width: normalSize.width, height: normalSize.height)
-        miniPlayerView.frame = NSRect(x: 0, y: boundsH - miniSize.height, width: miniSize.width, height: miniSize.height)
+        // Pin both subviews to the top edge of visualContainer; center normal view and size mini view to live width
+        playerView.frame = NSRect(
+            x: round((boundsW - normalSize.width) * 0.5),
+            y: boundsH - normalSize.height,
+            width: normalSize.width,
+            height: normalSize.height
+        )
+        miniPlayerView.frame = NSRect(x: 0, y: boundsH - miniSize.height, width: boundsW, height: miniSize.height)
 
-        // Derive crossfade monotonically from live slot height so mid-flight reversals are 100% continuous
+        // Derive crossfade monotonically from live slot height so mid-flight reversals are 100% continuous without an opacity dip
         let spanH = max(1.0, normalSize.height - miniSize.height)
         let normalFraction = min(1.0, max(0.0, (slotFrame.height - miniSize.height) / spanH))
-        playerView.alphaValue = min(1.0, max(0.0, (normalFraction - 0.35) / 0.65))
-        miniPlayerView.alphaValue = min(1.0, max(0.0, (0.40 - normalFraction) / 0.40))
+        playerView.alphaValue = min(1.0, max(0.0, (normalFraction - 0.15) / 0.60))
+        miniPlayerView.alphaValue = min(1.0, max(0.0, (0.85 - normalFraction) / 0.60))
     }
 
     /// Finalizes visibility, alpha, masks, and bounds after M02 morph settles or cancels.

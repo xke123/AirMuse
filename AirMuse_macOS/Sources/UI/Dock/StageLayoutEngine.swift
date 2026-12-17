@@ -11,6 +11,108 @@ public enum StagePlacement: String, Sendable, Equatable {
     case right
 }
 
+// MARK: - LyricsRelativeAnchor
+
+public enum HorizontalAnchor: String, Sendable, Equatable {
+    case left
+    case center
+    case right
+    case leadingOfPlayer   // anchors lyrics.maxX relative to player.minX
+    case trailingOfPlayer  // anchors lyrics.minX relative to player.maxX
+}
+
+public enum VerticalAnchor: String, Sendable, Equatable {
+    case top    // anchors lyrics.maxY relative to player.minY (lyrics below player)
+    case bottom // anchors lyrics.minY relative to player.maxY (lyrics above player)
+}
+
+/// Edge/alignment-anchored relative position of the lyrics panel relative to the main/mini player.
+/// Preserves alignment and prevents overlap across height/width changes (e.g. Full ↔ Mini lyrics, Normal ↔ Mini player).
+public struct LyricsRelativeAnchor: Sendable, Equatable {
+    public var horizontal: HorizontalAnchor
+    public var vertical: VerticalAnchor
+    public var dx: CGFloat
+    public var dy: CGFloat
+
+    public init(horizontal: HorizontalAnchor, vertical: VerticalAnchor, dx: CGFloat, dy: CGFloat) {
+        self.horizontal = horizontal
+        self.vertical = vertical
+        self.dx = dx
+        self.dy = dy
+    }
+
+    public func scaled(by factor: CGFloat) -> LyricsRelativeAnchor {
+        LyricsRelativeAnchor(horizontal: horizontal, vertical: vertical, dx: dx * factor, dy: dy * factor)
+    }
+
+    public func resolveRect(size: CGSize, relativeTo playerRect: CGRect) -> CGRect {
+        let x: CGFloat
+        switch horizontal {
+        case .left:
+            x = playerRect.minX + dx
+        case .center:
+            x = playerRect.midX + dx - size.width * 0.5
+        case .right:
+            x = playerRect.maxX + dx - size.width
+        case .leadingOfPlayer:
+            x = (playerRect.minX + dx) - size.width
+        case .trailingOfPlayer:
+            x = playerRect.maxX + dx
+        }
+        let y: CGFloat
+        switch vertical {
+        case .top:
+            y = (playerRect.minY + dy) - size.height
+        case .bottom:
+            y = playerRect.maxY + dy
+        }
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+
+    public static func capture(lyricsRect: CGRect, relativeTo playerRect: CGRect) -> LyricsRelativeAnchor {
+        let vertical: VerticalAnchor
+        let dy: CGFloat
+        if lyricsRect.minY >= playerRect.maxY - 1.0 {
+            vertical = .bottom
+            dy = lyricsRect.minY - playerRect.maxY
+        } else if lyricsRect.maxY <= playerRect.minY + 1.0 {
+            vertical = .top
+            dy = lyricsRect.maxY - playerRect.minY
+        } else {
+            // Side-by-side: anchor bottom relative to player.maxY so top edges stay aligned when player expands downward
+            vertical = .bottom
+            dy = lyricsRect.minY - playerRect.maxY
+        }
+
+        let horizontal: HorizontalAnchor
+        let dx: CGFloat
+        if lyricsRect.minX >= playerRect.maxX - 1.0 {
+            horizontal = .trailingOfPlayer
+            dx = lyricsRect.minX - playerRect.maxX
+        } else if lyricsRect.maxX <= playerRect.minX + 1.0 {
+            horizontal = .leadingOfPlayer
+            dx = lyricsRect.maxX - playerRect.minX
+        } else {
+            let leftDist = abs(lyricsRect.minX - playerRect.minX)
+            let centerDist = abs(lyricsRect.midX - playerRect.midX)
+            let rightDist = abs(lyricsRect.maxX - playerRect.maxX)
+
+            if leftDist <= centerDist && leftDist <= rightDist {
+                horizontal = .left
+                dx = lyricsRect.minX - playerRect.minX
+            } else if rightDist <= centerDist {
+                horizontal = .right
+                dx = lyricsRect.maxX - playerRect.maxX
+            } else {
+                horizontal = .center
+                dx = lyricsRect.midX - playerRect.midX
+            }
+        }
+
+        return LyricsRelativeAnchor(horizontal: horizontal, vertical: vertical, dx: dx, dy: dy)
+    }
+}
+
 // MARK: - StageLayoutInput
 
 public struct StageLayoutInput: Sendable, Equatable {
@@ -25,6 +127,7 @@ public struct StageLayoutInput: Sendable, Equatable {
     public var lyricsPlacement: StagePlacement
     public var libraryPlacement: StagePlacement
     public var customLyricsOffset: CGPoint?
+    public var customLyricsAnchor: LyricsRelativeAnchor?
     public var customLibraryOffset: CGPoint?
     public var activeDragLyricsOrigin: CGPoint?
     public var activeDragLibraryOrigin: CGPoint?
@@ -41,6 +144,7 @@ public struct StageLayoutInput: Sendable, Equatable {
         lyricsPlacement: StagePlacement = .bottom,
         libraryPlacement: StagePlacement = .right,
         customLyricsOffset: CGPoint? = nil,
+        customLyricsAnchor: LyricsRelativeAnchor? = nil,
         customLibraryOffset: CGPoint? = nil,
         activeDragLyricsOrigin: CGPoint? = nil,
         activeDragLibraryOrigin: CGPoint? = nil
@@ -56,6 +160,7 @@ public struct StageLayoutInput: Sendable, Equatable {
         self.lyricsPlacement = lyricsPlacement
         self.libraryPlacement = libraryPlacement
         self.customLyricsOffset = customLyricsOffset
+        self.customLyricsAnchor = customLyricsAnchor
         self.customLibraryOffset = customLibraryOffset
         self.activeDragLyricsOrigin = activeDragLyricsOrigin
         self.activeDragLibraryOrigin = activeDragLibraryOrigin
@@ -118,6 +223,8 @@ public enum StageLayoutEngine {
                     y: dragOrigin.y - input.playerScreenOrigin.y
                 )
                 lyricsLocal = CGRect(origin: rel, size: input.lyricsSize)
+            } else if let anchor = input.customLyricsAnchor {
+                lyricsLocal = anchor.resolveRect(size: input.lyricsSize, relativeTo: playerLocal)
             } else if let custom = input.customLyricsOffset {
                 lyricsLocal = CGRect(origin: custom, size: input.lyricsSize)
             } else {

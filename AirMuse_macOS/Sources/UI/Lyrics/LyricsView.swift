@@ -33,6 +33,7 @@ open class LyricsView: NSView {
     public private(set) var activeLineIndex: Int = -1
     private var currentOffsetMs: Int64 = 0
     private var isMiniMode: Bool = false
+    private var transitionMiniOverride: Bool? = nil
     private var lastPlaybackPositionMs: Int64 = 0
 
     /// M18: Manual scroll pause state; resets on resume click, track switch, or view hide.
@@ -158,6 +159,19 @@ open class LyricsView: NSView {
         updateMiniLyricText()
     }
 
+    public func setTransitionPresentationMode(mini: Bool?, pauseMarquee: Bool = false) {
+        transitionMiniOverride = mini
+        miniLyricView.setPaused(pauseMarquee)
+        if mini == true {
+            stopScrollDriver()
+            resumeFollowButton.isHidden = true
+        }
+        needsLayout = true
+        if mini ?? isMiniMode {
+            updateMiniLyricText()
+        }
+    }
+
     open override func viewDidHide() {
         super.viewDidHide()
         stopScrollDriver()
@@ -166,7 +180,7 @@ open class LyricsView: NSView {
     open override func layout() {
         super.layout()
         let s = GlassInteractionCoordinator.shared.uiScale
-        let mini = isMiniMode || bounds.height < 60 * s
+        let mini = transitionMiniOverride ?? (isMiniMode || bounds.height < 60 * s)
         offsetControlBar.isHidden = mini
         miniLyricView.isHidden = !mini
 
@@ -210,13 +224,16 @@ open class LyricsView: NSView {
         documentView.frame = NSRect(x: 0, y: 0, width: contentWidth, height: fittingH)
     }
 
-    private func updateMiniLyricText() {
+    public var currentMiniLyricText: String {
         if !currentDocument.lines.isEmpty {
             let idx = (activeLineIndex >= 0 && activeLineIndex < currentDocument.lines.count) ? activeLineIndex : 0
-            miniLyricView.setSingleLine(currentDocument.lines[idx].text)
-        } else {
-            miniLyricView.setSingleLine(currentDocument.statusText)
+            return currentDocument.lines[idx].text
         }
+        return currentDocument.statusText
+    }
+
+    private func updateMiniLyricText() {
+        miniLyricView.setSingleLine(currentMiniLyricText)
     }
 
     public func updateLyrics(_ doc: LyricsDocument) {

@@ -3,7 +3,8 @@ import QuartzCore
 
 @MainActor
 private final class ScrollCapOverlayView: NSView {
-    private let glassView = NSGlassEffectView(frame: .zero)
+    private let frostedLayer = CAGradientLayer()
+    private let topHighlightLayer = CALayer()
     private let spriteLayer = CALayer()
     private let borderLayer = CALayer()
     private let isTop: Bool
@@ -14,9 +15,17 @@ private final class ScrollCapOverlayView: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
 
-        glassView.style = .clear
-        glassView.autoresizingMask = [.width, .height]
-        addSubview(glassView)
+        frostedLayer.colors = [
+            NSColor(white: 0.90, alpha: 0.34).cgColor,
+            NSColor(white: 0.72, alpha: 0.24).cgColor,
+            NSColor(white: 0.56, alpha: 0.18).cgColor
+        ]
+        frostedLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        frostedLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        layer?.addSublayer(frostedLayer)
+
+        topHighlightLayer.backgroundColor = NSColor(white: 1.0, alpha: 0.32).cgColor
+        layer?.addSublayer(topHighlightLayer)
 
         spriteLayer.contentsGravity = .resize
         layer?.addSublayer(spriteLayer)
@@ -51,15 +60,18 @@ private final class ScrollCapOverlayView: NSView {
         CATransaction.setDisableActions(true)
         layer?.cornerRadius = r
         if useNativeGlass {
-            glassView.isHidden = false
-            glassView.frame = bounds
-            glassView.cornerRadius = r
+            frostedLayer.isHidden = false
+            frostedLayer.frame = bounds
+            frostedLayer.cornerRadius = r
+            topHighlightLayer.isHidden = false
+            topHighlightLayer.frame = CGRect(x: 0, y: max(0, bounds.height - 1.0), width: bounds.width, height: 1.0)
             spriteLayer.isHidden = true
             borderLayer.isHidden = false
             borderLayer.frame = bounds
             borderLayer.cornerRadius = r
         } else {
-            glassView.isHidden = true
+            frostedLayer.isHidden = true
+            topHighlightLayer.isHidden = true
             borderLayer.isHidden = true
             spriteLayer.isHidden = false
             spriteLayer.frame = bounds
@@ -251,6 +263,7 @@ open class GlassSurface: NSView {
         }
         if showFull {
             fullStripGlass.frame = bounds
+            fullStripGlass.cornerRadius = OriginalDesignTokens.BaseMetrics.glassCornerRadius * s
         }
 
         composerHostView.frame = bounds

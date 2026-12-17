@@ -44,6 +44,13 @@ open class GlassButton: NSControl {
         }
     }
 
+    /// Whether disabled state dims the foreground tint color (default `true`).
+    public var dimWhenDisabled: Bool = true {
+        didSet {
+            if oldValue != dimWhenDisabled { updateVisualState(animated: false) }
+        }
+    }
+
     public var isHighlightedState: Bool = false {
         didSet {
             guard oldValue != isHighlightedState else { return }
@@ -562,7 +569,7 @@ open class GlassButton: NSControl {
 
         if spriteImage == nil {
             if buttonStyle == .glassBar {
-                if !isEnabled {
+                if !isEnabled && dimWhenDisabled {
                     imageView.contentTintColor = OriginalDesignTokens.Colors.glassBarForegroundDisabled
                 } else if isPressed {
                     imageView.contentTintColor = OriginalDesignTokens.Colors.glassBarForegroundPressed
@@ -572,7 +579,7 @@ open class GlassButton: NSControl {
                     imageView.contentTintColor = OriginalDesignTokens.Colors.glassBarForeground
                 }
             } else {
-                if !isEnabled {
+                if !isEnabled && dimWhenDisabled {
                     imageView.contentTintColor = NSColor(white: 0.40, alpha: 1.0)
                 } else if isPressed {
                     imageView.contentTintColor = .white

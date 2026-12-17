@@ -149,11 +149,12 @@ public final class CarouselHaloTextView: NSView {
         }
         slideTicket = ticket
 
-        if MotionCoordinator.shared.isReduceMotionEnabled {
+        if MotionCoordinator.shared.isReduceMotionEnabled || window == nil || isHiddenOrHasHiddenAncestor || marqueePaused {
             slideProgress = 1.0
             previousLine = nil
             _ = MotionCoordinator.shared.complete(ticket)
             slideTicket = nil
+            restartMarqueeIfNeeded()
             needsDisplay = true
             return
         }
@@ -256,7 +257,7 @@ public final class CarouselHaloTextView: NSView {
                 prev,
                 in: prevRect,
                 font: font,
-                textColor: OriginalDesignTokens.Colors.highlightSilver,
+                textColor: OriginalDesignTokens.Colors.glassBarForeground,
                 alignment: .center,
                 alpha: 1.0 - p
             )
@@ -276,7 +277,7 @@ public final class CarouselHaloTextView: NSView {
                     currentLine,
                     in: CGRect(x: x1, y: y, width: textW + 4, height: textH),
                     font: font,
-                    textColor: OriginalDesignTokens.Colors.highlightSilver,
+                    textColor: OriginalDesignTokens.Colors.glassBarForeground,
                     alignment: .left,
                     alpha: p
                 )
@@ -285,7 +286,7 @@ public final class CarouselHaloTextView: NSView {
                         currentLine,
                         in: CGRect(x: x2, y: y, width: textW + 4, height: textH),
                         font: font,
-                        textColor: OriginalDesignTokens.Colors.highlightSilver,
+                        textColor: OriginalDesignTokens.Colors.glassBarForeground,
                         alignment: .left,
                         alpha: p
                     )
@@ -297,7 +298,7 @@ public final class CarouselHaloTextView: NSView {
                     currentLine,
                     in: curRect,
                     font: font,
-                    textColor: OriginalDesignTokens.Colors.highlightSilver,
+                    textColor: OriginalDesignTokens.Colors.glassBarForeground,
                     alignment: .center,
                     alpha: p
                 )
@@ -353,11 +354,11 @@ open class MiniPlayerView: GlassMiniPlayer {
     // Hover state views
     private let haloHostLayer = CALayer()
     private let controlsContainer = MiniHoverControlsContainer()
-    private let stopButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), enableLiquidGlassHover: false)
-    private let prevButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), enableLiquidGlassHover: false)
-    private let playPauseButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), enableLiquidGlassHover: false)
-    private let nextButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), enableLiquidGlassHover: false)
-    private let ejectButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), enableLiquidGlassHover: false)
+    private let stopButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), buttonStyle: .glassBar, enableLiquidGlassHover: false)
+    private let prevButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), buttonStyle: .glassBar, enableLiquidGlassHover: false)
+    private let playPauseButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), buttonStyle: .glassBar, enableLiquidGlassHover: false)
+    private let nextButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), buttonStyle: .glassBar, enableLiquidGlassHover: false)
+    private let ejectButton = GlassButton(image: nil, size: CGSize(width: 16, height: 16), buttonStyle: .glassBar, enableLiquidGlassHover: false)
 
     private let miniSourceButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let libraryButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
@@ -425,6 +426,7 @@ open class MiniPlayerView: GlassMiniPlayer {
         prevButton.toolTip = "上一首"
         playPauseButton.toolTip = "播放 / 暂停"
         nextButton.toolTip = "下一首"
+        ejectButton.dimWhenDisabled = false
         ejectButton.toolTip = "收藏当前曲目"
 
         stopButton.onClick = { [weak self] in self?.onStop?() }
@@ -647,38 +649,41 @@ open class MiniPlayerView: GlassMiniPlayer {
         }
 
         // M04: Non-overlapping left time slot + centered carousel
-        let timeW = 35.0 * s
+        let timeW = 34.0 * s
         let timeH = 11.0 * s
         timeView.isHidden = false
-        timeView.frame = NSRect(x: 8.0 * s, y: (h - timeH) * 0.5, width: timeW, height: timeH)
+        timeView.frame = NSRect(x: 7.0 * s, y: (h - timeH) * 0.5, width: timeW, height: timeH)
 
-        let textLeft = 46.0 * s
+        let textLeft = 45.0 * s
         carouselView.frame = NSRect(x: textLeft, y: 0, width: max(20, w - textLeft * 2.0), height: h)
 
-        // Hover: centered 5 buttons (16×16 @ 1x) inside compact glass capsule + left source button + right window buttons
+        // Hover: ultra-compact 5 buttons (16×16 @ 1x, 15*s step = 76*s) centered between left source & right window buttons
         let btnSize = 16.0 * s
         let btnY = (h - btnSize) * 0.5
-        let startX = (w - 92.0 * s) * 0.5
-        stopButton.frame = NSRect(x: startX, y: btnY, width: btnSize, height: btnSize)
-        prevButton.frame = NSRect(x: startX + 18.0 * s, y: btnY, width: btnSize, height: btnSize)
-        playPauseButton.frame = NSRect(x: startX + 37.0 * s, y: btnY, width: btnSize, height: btnSize)
-        nextButton.frame = NSRect(x: startX + 56.0 * s, y: btnY, width: btnSize, height: btnSize)
-        ejectButton.frame = NSRect(x: startX + 74.0 * s, y: btnY, width: btnSize, height: btnSize)
-
         let wbSize = 13.0 * s
         let wbY = (h - wbSize) * 0.5
-        miniSourceButton.frame = NSRect(x: 45.0 * s, y: wbY, width: wbSize, height: wbSize)
+        let sourceX = 45.0 * s
+        miniSourceButton.frame = NSRect(x: sourceX, y: wbY, width: wbSize, height: wbSize)
 
-        libraryButton.frame = NSRect(x: w - 93.0 * s, y: wbY, width: wbSize, height: wbSize)
-        lyricsButton.frame = NSRect(x: w - 77.0 * s, y: wbY, width: wbSize, height: wbSize)
-        expandButton.frame = NSRect(x: w - 61.0 * s, y: wbY, width: wbSize, height: wbSize)
-        quitButton.frame = NSRect(x: w - 45.0 * s, y: wbY, width: wbSize, height: wbSize)
+        let rightGroupStart = w - 62.0 * s
+        libraryButton.frame = NSRect(x: rightGroupStart, y: wbY, width: wbSize, height: wbSize)
+        lyricsButton.frame = NSRect(x: w - 48.0 * s, y: wbY, width: wbSize, height: wbSize)
+        expandButton.frame = NSRect(x: w - 34.0 * s, y: wbY, width: wbSize, height: wbSize)
+        quitButton.frame = NSRect(x: w - 20.0 * s, y: wbY, width: wbSize, height: wbSize)
+
+        let leftBound = sourceX + wbSize
+        let startX = leftBound + max(0, (rightGroupStart - leftBound - 76.0 * s) * 0.5)
+        stopButton.frame = NSRect(x: startX, y: btnY, width: btnSize, height: btnSize)
+        prevButton.frame = NSRect(x: startX + 15.0 * s, y: btnY, width: btnSize, height: btnSize)
+        playPauseButton.frame = NSRect(x: startX + 30.0 * s, y: btnY, width: btnSize, height: btnSize)
+        nextButton.frame = NSRect(x: startX + 45.0 * s, y: btnY, width: btnSize, height: btnSize)
+        ejectButton.frame = NSRect(x: startX + 60.0 * s, y: btnY, width: btnSize, height: btnSize)
     }
 
     public func setFavoriteState(isFavorited: Bool?, isPending: Bool = false, isEnabled: Bool = true) {
         currentFavoriteState = isFavorited
         ejectButton.isEnabled = isEnabled && !isPending
-        ejectButton.alphaValue = isEnabled ? (isPending ? 0.65 : 1.0) : 0.45
+        ejectButton.alphaValue = (isEnabled && isPending) ? 0.65 : 1.0
         ejectButton.toolTip = isPending ? "正在同步收藏状态…" : (isFavorited == true ? "已收藏当前曲目（点击取消）" : "收藏当前曲目")
         applyFavoriteSymbol(scale: GlassInteractionCoordinator.shared.uiScale)
     }
@@ -717,14 +722,14 @@ open class MiniPlayerView: GlassMiniPlayer {
         )
         OriginalGlassRenderer.drawTextHalo(
             in: ctx,
-            center: CGPoint(x: w - 61.0 * s, y: h * 0.5),
+            center: CGPoint(x: w - 36.0 * s, y: h * 0.5),
             rx: 38.0 * s,
             ry: 14.0 * s,
             centerAlpha: 135.0 / 255.0
         )
         OriginalGlassRenderer.drawTextHalo(
             in: ctx,
-            center: CGPoint(x: 51.5 * s, y: h * 0.5),
+            center: CGPoint(x: 52.5 * s, y: h * 0.5),
             rx: 20.0 * s,
             ry: 14.0 * s,
             centerAlpha: 135.0 / 255.0

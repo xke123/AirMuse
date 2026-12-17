@@ -66,8 +66,33 @@ open class LyricsModuleView: NSView {
         setupContent()
     }
 
+    private static let miniLyricsWidth1xKey = "AirMuse_MiniLyricsWidth1x"
+
+    /// Custom logical width (at 1× scale) for Mini-Lyrics bar mode; full Lyrics panel stays fixed at `lyricsWindowWidth`.
+    public var customMiniLyricsWidth1x: CGFloat = {
+        let saved = UserDefaults.standard.double(forKey: miniLyricsWidth1xKey)
+        let base = saved > 0 ? CGFloat(saved) : OriginalDesignTokens.BaseMetrics.lyricsWindowWidth
+        return min(
+            OriginalDesignTokens.BaseMetrics.maxMainPlayerWidth,
+            max(OriginalDesignTokens.BaseMetrics.minMainPlayerWidth, base)
+        )
+    }() {
+        didSet {
+            let clamped = min(
+                OriginalDesignTokens.BaseMetrics.maxMainPlayerWidth,
+                max(OriginalDesignTokens.BaseMetrics.minMainPlayerWidth, customMiniLyricsWidth1x)
+            )
+            if clamped != customMiniLyricsWidth1x {
+                customMiniLyricsWidth1x = clamped
+                return
+            }
+            UserDefaults.standard.set(Double(clamped), forKey: Self.miniLyricsWidth1xKey)
+        }
+    }
+
     public func preferredSize(for scale: CGFloat) -> NSSize {
-        let w = OriginalDesignTokens.BaseMetrics.lyricsWindowWidth * scale
+        let width1x = isMiniLyricsMode ? customMiniLyricsWidth1x : OriginalDesignTokens.BaseMetrics.lyricsWindowWidth
+        let w = round(width1x * scale)
         let h = (isMiniLyricsMode
             ? OriginalDesignTokens.BaseMetrics.miniBarStandardHeight
             : OriginalDesignTokens.BaseMetrics.lyricsWindowHeight) * scale
@@ -215,6 +240,20 @@ open class LyricsModuleView: NSView {
         reloadSprites()
         layoutTopBarButtons()
         updateButtonVisibility(animated: false)
+    }
+
+    public func setTransitionPresentationMode(mini: Bool?, pauseMarquee: Bool = false) {
+        lyricsView.setTransitionPresentationMode(mini: mini, pauseMarquee: pauseMarquee)
+        if mini != nil {
+            auroraFogView.alphaValue = 0.0
+        } else {
+            layoutTopBarButtons()
+            updateButtonVisibility(animated: false)
+        }
+    }
+
+    public var currentMiniLyricText: String {
+        lyricsView.currentMiniLyricText
     }
 
     public func toggleMiniLyricsMode() {

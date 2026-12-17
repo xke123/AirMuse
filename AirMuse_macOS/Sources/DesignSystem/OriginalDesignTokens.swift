@@ -27,6 +27,8 @@ public enum OriginalDesignTokens {
 
         // Window Dimensions (1×)
         public static let mainPlayerWidth: CGFloat      = 330.0
+        public static let minMainPlayerWidth: CGFloat   = 200.0
+        public static let maxMainPlayerWidth: CGFloat   = 480.0
         public static let mainPlayerHeight: CGFloat     = 106.0
         public static let miniBarStandardHeight: CGFloat = 30.0
         public static let miniBarCompactHeight: CGFloat  = 30.0

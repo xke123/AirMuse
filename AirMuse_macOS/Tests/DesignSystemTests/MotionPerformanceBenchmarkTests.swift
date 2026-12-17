@@ -97,5 +97,60 @@ struct MotionPerformanceBenchmarkTests {
         #endif
         #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
     }
+
+    @Test("Lyrics Two-Phase Morph: 100 Full<->Mini toggles with custom anchor stay under 2.0ms per frame")
+    func testLyricsTwoPhaseTransitionFrameBudget() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        let savedScale = GlassInteractionCoordinator.shared.uiScale
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.uiScale = savedScale
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+        GlassInteractionCoordinator.shared.uiScale = 1.0
+
+        let store = PlaybackStore()
+        let coord = PlaybackCoordinatorV2(store: store, engine: StubEngine())
+        let playerCtrl = PlayerWindowController(coordinator: coord, store: store)
+        let lyricsView = LyricsModuleView(frame: .zero)
+        let libCtrl = LibraryWindowController(coordinator: coord, registry: nil)
+        let stage = UnifiedStageController(playerCtrl: playerCtrl, lyricsView: lyricsView, libraryCtrl: libCtrl)
+
+        let savedAnchor = stage.customMiniLyricsAnchor1x
+        let savedMiniW = lyricsView.customMiniLyricsWidth1x
+        defer {
+            stage.customMiniLyricsAnchor1x = savedAnchor
+            lyricsView.customMiniLyricsWidth1x = savedMiniW
+        }
+
+        stage.customMiniLyricsAnchor1x = LyricsRelativeAnchor(horizontal: .left, vertical: .bottom, dx: -80, dy: 0)
+        lyricsView.customMiniLyricsWidth1x = 220
+
+        var activeFrameDurationsMs: [Double] = []
+        activeFrameDurationsMs.reserveCapacity(400)
+
+        for _ in 0..<100 {
+            lyricsView.toggleMiniLyricsMode()
+            for step in 0..<4 {
+                let t0 = ProcessInfo.processInfo.systemUptime
+                MotionCoordinator.shared.displayDriver.stepManually(dt: 0.08)
+                let dtMs = (ProcessInfo.processInfo.systemUptime - t0) * 1000.0
+                if step < 3 { activeFrameDurationsMs.append(dtMs) }
+            }
+            // Flush final step if needed
+            for _ in 0..<4 {
+                MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+            }
+        }
+
+        let sorted = activeFrameDurationsMs.sorted()
+        let p50 = sorted[sorted.count / 2]
+        let p95 = sorted[Int(Double(sorted.count) * 0.95)]
+        print("[LYRICS_MORPH_BENCHMARK] samples=\(sorted.count) P50=\(String(format: "%.3f", p50))ms P95=\(String(format: "%.3f", p95))ms")
+
+        #expect(p95 < 2.0, "Lyrics morph active frame P95 (\(p95)ms) must stay under 2.0ms")
+        #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
+    }
 }
 }

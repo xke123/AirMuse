@@ -541,5 +541,173 @@ struct MotionStageTests {
             #expect(rect.minX >= mainScreen.minX - 1.0)
         }
     }
+
+    @Test("LyricsRelativeAnchor preserves opposite-edge flush alignment without overlap when player widens")
+    func testLyricsRelativeAnchorOppositeEdgeNoOverlap() {
+        let miniPlayer = CGRect(x: 345, y: 416, width: 200, height: 30)
+        let normalPlayer = CGRect(x: 280, y: 340, width: 330, height: 106)
+
+        // Right side-by-side
+        let rightMiniLyrics = CGRect(x: 545, y: 416, width: 200, height: 30)
+        let rightAnchor = LyricsRelativeAnchor.capture(lyricsRect: rightMiniLyrics, relativeTo: miniPlayer)
+        #expect(rightAnchor.horizontal == .trailingOfPlayer)
+        let resolvedRight = rightAnchor.resolveRect(size: CGSize(width: 200, height: 30), relativeTo: normalPlayer)
+        #expect(abs(resolvedRight.minX - normalPlayer.maxX) < 0.5)
+        #expect(!resolvedRight.insetBy(dx: 1, dy: 1).intersects(normalPlayer))
+
+        // Left side-by-side
+        let leftMiniLyrics = CGRect(x: 145, y: 416, width: 200, height: 30)
+        let leftAnchor = LyricsRelativeAnchor.capture(lyricsRect: leftMiniLyrics, relativeTo: miniPlayer)
+        #expect(leftAnchor.horizontal == .leadingOfPlayer)
+        let resolvedLeft = leftAnchor.resolveRect(size: CGSize(width: 200, height: 30), relativeTo: normalPlayer)
+        #expect(abs(resolvedLeft.maxX - normalPlayer.minX) < 0.5)
+        #expect(!resolvedLeft.insetBy(dx: 1, dy: 1).intersects(normalPlayer))
+    }
+
+    @Test("LyricsRelativeAnchor 1x scaling and hiding lyrics preserves customMiniLyricsAnchor1x")
+    func testLyricsAnchorScalingAndVisibilityPreservation() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = true
+
+        let (stage, _, _, _, _) = makeStage()
+        let savedMiniAnchor = stage.customMiniLyricsAnchor1x
+        defer { stage.customMiniLyricsAnchor1x = savedMiniAnchor }
+
+        let anchor1x = LyricsRelativeAnchor(horizontal: .leadingOfPlayer, vertical: .bottom, dx: -10, dy: 0)
+        let scaled15 = anchor1x.scaled(by: 1.5)
+        #expect(abs(scaled15.dx - (-15)) < 0.01)
+
+        stage.customMiniLyricsAnchor1x = anchor1x
+        stage.setLyricsVisible(false)
+        #expect(stage.customMiniLyricsAnchor1x == anchor1x)
+    }
+
+    @Test("Two-phase lyrics collapse uses dual-bar scroll upward toward player, then 30pt mini strip; default expand has zero dead freeze")
+    func testTwoPhaseLyricsCollapseAndNoDeadFreezeExpand() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        let savedScale = GlassInteractionCoordinator.shared.uiScale
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.uiScale = savedScale
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+        GlassInteractionCoordinator.shared.uiScale = 1.0
+
+        let (stage, _, lyricsView, _, _) = makeStage()
+        let savedAnchor = stage.customMiniLyricsAnchor1x
+        let savedMiniW = lyricsView.customMiniLyricsWidth1x
+        defer {
+            stage.customMiniLyricsAnchor1x = savedAnchor
+            lyricsView.customMiniLyricsWidth1x = savedMiniW
+        }
+
+        // Case 1: Mini lyrics positioned above-left (.bottom) with custom width 220
+        stage.customMiniLyricsAnchor1x = LyricsRelativeAnchor(horizontal: .left, vertical: .bottom, dx: -80, dy: 0)
+        lyricsView.customMiniLyricsWidth1x = 220
+        let fullSnap = stage.currentStageLayoutSnapshot()
+        let fullMaxY = fullSnap.hostFrame.minY + fullSnap.lyricsFrame.maxY
+
+        lyricsView.toggleMiniLyricsMode()
+        // Phase 1 (<= 0.55 * 0.34s = 0.187s): GPU scroll-overlay active, top edge pinned at fullMaxY (folding upward toward player!)
+        MotionCoordinator.shared.displayDriver.stepManually(dt: 0.08)
+        #expect(stage.activeLyricsTransitionPhase == .scrollFull)
+        let midPhase1 = stage.currentStageLayoutSnapshot()
+        let midPhase1MaxY = midPhase1.hostFrame.minY + midPhase1.lyricsFrame.maxY
+        #expect(abs(midPhase1MaxY - fullMaxY) < 1.0)
+        #expect(abs(midPhase1.lyricsFrame.width - 330.0) < 1.0)
+
+        // Phase 2 (> 0.187s): GPU 30pt mini strip active translating & resizing
+        MotionCoordinator.shared.displayDriver.stepManually(dt: 0.16)
+        #expect(stage.activeLyricsTransitionPhase == .miniStrip)
+        let midPhase2 = stage.currentStageLayoutSnapshot()
+        #expect(abs(midPhase2.lyricsFrame.height - 30.0) < 1.0)
+        #expect(midPhase2.lyricsFrame.width < 329.0)
+
+        for _ in 0..<15 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+        #expect(!stage.isStageTransitioning)
+        #expect(stage.activeLyricsTransitionPhase == .none)
+        #expect(lyricsView.isHidden == false)
+
+        // Case 2: Default bottom layout (no custom anchor, width == 330) -> expand starts immediately without 150ms dead freeze
+        stage.customMiniLyricsAnchor1x = nil
+        lyricsView.customMiniLyricsWidth1x = OriginalDesignTokens.BaseMetrics.lyricsWindowWidth
+        stage.relayoutStage()
+        lyricsView.toggleMiniLyricsMode() // back to Full
+        MotionCoordinator.shared.displayDriver.stepManually(dt: 0.05)
+        let immediateExpand = stage.currentStageLayoutSnapshot()
+        #expect(immediateExpand.lyricsFrame.height > 35.0)
+        for _ in 0..<25 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+    }
+
+    @Test("Choreographed Enter Mini keeps Full Lyrics stationary in Step 2; interrupted Exit Mini preserves restore flags")
+    func testEnterMiniKeepsLyricsStationaryAndInterruptedExitPreservesRestore() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        let savedModeDur = GlassInteractionCoordinator.shared.modeSequenceTotalDuration
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.modeSequenceTotalDuration = savedModeDur
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+        GlassInteractionCoordinator.shared.modeSequenceTotalDuration = 0.9 // 0.3s per step
+
+        let (stage, playerCtrl, lyricsView, _, _) = makeStage()
+        let initialLyricsSnap = stage.currentStageLayoutSnapshot()
+        let initialLyricsScreen = initialLyricsSnap.lyricsFrame.offsetBy(dx: initialLyricsSnap.hostFrame.minX, dy: initialLyricsSnap.hostFrame.minY)
+
+        stage.enterMiniModeChoreographed()
+        // Complete Step 1 (0.3s) and advance halfway into Step 2 (0.15s)
+        for _ in 0..<23 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+        #expect(playerCtrl.isMiniMode == true)
+        #expect(lyricsView.isMiniLyricsMode == false)
+        let step2Snap = stage.currentStageLayoutSnapshot()
+        let step2LyricsScreen = step2Snap.lyricsFrame.offsetBy(dx: step2Snap.hostFrame.minX, dy: step2Snap.hostFrame.minY)
+        #expect(abs(step2LyricsScreen.minX - initialLyricsScreen.minX) < 1.0)
+        #expect(abs(step2LyricsScreen.minY - initialLyricsScreen.minY) < 1.0)
+
+        // Finish Step 3
+        for _ in 0..<30 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+        #expect(!stage.isStageTransitioning)
+        #expect(lyricsView.isMiniLyricsMode == true)
+        #expect(stage.isLibraryVisible == false)
+
+        // Start exiting Mini, then immediately interrupt mid-Step-1 back to Mini
+        stage.exitMiniModeChoreographed()
+        MotionCoordinator.shared.displayDriver.stepManually(dt: 0.08)
+        stage.enterMiniModeChoreographed()
+        for _ in 0..<50 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+        #expect(playerCtrl.isMiniMode == true)
+
+        // Now exit Mini again -> restore flags must still be intact so Full Lyrics & Library both restore
+        stage.exitMiniModeChoreographed()
+        for _ in 0..<60 { MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02) }
+        #expect(!stage.isStageTransitioning)
+        #expect(playerCtrl.isMiniMode == false)
+        #expect(lyricsView.isMiniLyricsMode == false)
+        #expect(stage.isLibraryVisible == true)
+    }
+
+    @Test("applyMorphFrame maintains combined opacity >= 0.7 across full height morph range")
+    func testApplyMorphFrameNoOpacityDip() {
+        let store = PlaybackStore()
+        let coord = PlaybackCoordinatorV2(store: store, engine: StubEngine())
+        let playerCtrl = PlayerWindowController(coordinator: coord, store: store)
+        let normalSize = playerCtrl.preferredPlayerSize(for: 1.0, mini: false)
+        let miniSize = playerCtrl.preferredPlayerSize(for: 1.0, mini: true)
+
+        for i in 0...20 {
+            let f = CGFloat(i) / 20.0
+            let w = miniSize.width + (normalSize.width - miniSize.width) * f
+            let h = miniSize.height + (normalSize.height - miniSize.height) * f
+            playerCtrl.applyMorphFrame(slotFrame: NSRect(x: 0, y: 0, width: w, height: h), targetMini: true, progress: 1.0 - f, scale: 1.0)
+            let combined = playerCtrl.playerView.alphaValue + playerCtrl.miniPlayerView.alphaValue
+            #expect(combined >= 0.70, "Combined alpha dipped to \(combined) at fraction \(f)")
+        }
+    }
 }
 }

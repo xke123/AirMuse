@@ -71,8 +71,6 @@ open class GlassMiniPlayer: NSView {
         NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if let win = window {
-            win.hasShadow = true
-            win.invalidateShadow()
             NotificationCenter.default.addObserver(self, selector: #selector(windowFocusChanged), name: NSWindow.didBecomeKeyNotification, object: win)
             NotificationCenter.default.addObserver(self, selector: #selector(windowFocusChanged), name: NSWindow.didResignKeyNotification, object: win)
             isFocusedSurface = win.isKeyWindow
@@ -109,7 +107,9 @@ open class GlassMiniPlayer: NSView {
 
     public func refreshAppearance(animateFocus: Bool = false) {
         let coord = GlassInteractionCoordinator.shared
+        let s = coord.uiScale
         let useNativeGlass = coord.isEnhancedMode && !MotionCoordinator.shared.isReduceTransparencyEnabled
+        glassShellView.cornerRadius = OriginalDesignTokens.BaseMetrics.glassCornerRadius * s
         glassShellView.isHidden = !useNativeGlass
         originalHostView.isHidden = useNativeGlass
 
