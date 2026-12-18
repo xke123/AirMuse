@@ -109,18 +109,18 @@ let package = Package(
             swiftSettings: sharedSwiftSettings
         ),
 
-        // ─── Apple Music Integration UI (isolated from generic UI) ─────
+        // ─── Providers UI (isolated from generic UI) ──────────────────
         .target(
-            name: "AppleMusicIntegrationUI",
+            name: "ProvidersUI",
             dependencies: ["Domain", "DesignSystem", "Providers", "Infrastructure"],
-            path: "Sources/AppleMusicIntegrationUI",
+            path: "Sources/ProvidersUI",
             swiftSettings: sharedSwiftSettings
         ),
 
         // ─── Executable ───────────────────────────────────────────────
         .executableTarget(
             name: "App",
-            dependencies: ["Domain", "Playback", "PlatformRuntime", "Application", "Lyrics", "Providers", "DesignSystem", "UI", "AppleMusicIntegrationUI", "Infrastructure"],
+            dependencies: ["Domain", "Playback", "PlatformRuntime", "Application", "Lyrics", "Providers", "DesignSystem", "UI", "ProvidersUI", "Infrastructure"],
             path: "Sources/App",
             swiftSettings: sharedSwiftSettings
         ),

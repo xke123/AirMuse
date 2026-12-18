@@ -130,4 +130,32 @@ struct SearchRedesignTests {
         #expect(sidebar.categories.count == 1)
         sidebar.setTopHeaderView(nil)
     }
+
+    @Test("Adaptive Library sidebar width & artist header buttons scale across 1.0x / 1.2x / 1.5x")
+    func testAdaptiveLibrarySidebarAcrossScales() {
+        let content1x = OriginalDesignTokens.BaseMetrics.libraryWindowWidth * 1.0 - 16.0
+        let content12x = OriginalDesignTokens.BaseMetrics.libraryWindowWidth * 1.2 - 16.0
+        let content15x = OriginalDesignTokens.BaseMetrics.libraryWindowWidth * 1.5 - 16.0
+
+        let w1 = LibraryWindowController.adaptiveSidebarWidth(forContentWidth: content1x, scale: 1.0)
+        let w12 = LibraryWindowController.adaptiveSidebarWidth(forContentWidth: content12x, scale: 1.2)
+        let w15 = LibraryWindowController.adaptiveSidebarWidth(forContentWidth: content15x, scale: 1.5)
+
+        #expect(w1 < w12)
+        #expect(w12 < w15)
+        #expect(w1 <= content1x * 0.36)
+        #expect(w12 <= content12x * 0.36)
+        #expect(w15 <= content15x * 0.36)
+
+        for width in [w1, w12, w15] {
+            let h = ArtistSidebarHeaderView(frame: NSRect(x: 0, y: 0, width: width, height: 150))
+            let expectedH = h.preferredHeight(forWidth: width)
+            h.frame = NSRect(x: 0, y: 0, width: width, height: expectedH)
+            h.layoutSubtreeIfNeeded()
+            for frame in h.actionButtonFrames {
+                #expect(frame.minX >= 0.0)
+                #expect(frame.maxX <= width + 0.5)
+            }
+        }
+    }
 }

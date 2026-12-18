@@ -1,4 +1,4 @@
-// Sources/UI/Auth/AppleMusicAuthWindowController.swift
+// Sources/ProvidersUI/AppleMusic/Auth/AppleMusicAuthWindowController.swift
 // M.log macOS – Native Liquid Glass Apple Music Auth Window Controller
 // Swift 6 strict concurrency – @MainActor
 

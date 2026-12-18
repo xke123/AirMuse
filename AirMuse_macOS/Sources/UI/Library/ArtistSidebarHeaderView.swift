@@ -41,8 +41,23 @@ public final class ArtistSidebarHeaderView: NSView {
 
     public var currentPreferredHeight: CGFloat {
         let w = bounds.width > 10 ? bounds.width : Self.defaultWidth
+        return preferredHeight(forWidth: w)
+    }
+
+    /// Computes preferred header height for a given adaptive sidebar width.
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        let w = width > 10 ? width : Self.defaultWidth
         let coverH = round(w * min(max(coverAspectRatio, 0.65), 1.35))
-        return coverH + Self.verticalGap + Self.buttonSize
+        let btnSize = Self.effectiveButtonSize(for: w)
+        return coverH + Self.verticalGap + btnSize
+    }
+
+    private static func effectiveButtonSize(for width: CGFloat) -> CGFloat {
+        min(buttonSize, max(22.0, floor((width - 12.0) / 3.0)))
+    }
+
+    public var actionButtonFrames: [NSRect] {
+        [infoGlass.frame, favoriteGlass.frame, moreGlass.frame]
     }
 
     public override init(frame frameRect: NSRect) {
@@ -174,7 +189,7 @@ public final class ArtistSidebarHeaderView: NSView {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let btnSize = Self.buttonSize
+        let btnSize = Self.effectiveButtonSize(for: w)
         let gap = Self.verticalGap
         let coverH = max(40, h - btnSize - gap)
 
@@ -185,12 +200,15 @@ public final class ArtistSidebarHeaderView: NSView {
         coverGlass.frame = coverRect
         coverGlass.cornerRadius = 12
 
-        let btnSpacing: CGFloat = 12
-        let totalW = btnSize * 3 + btnSpacing * 2
-        let startX = (w - totalW) * 0.5
+        let btnSpacing = max(4.0, min(12.0, (w - btnSize * 3.0) / 4.0))
+        let totalW = btnSize * 3.0 + btnSpacing * 2.0
+        let startX = max(0.0, (w - totalW) * 0.5)
+        for glass in [infoGlass, favoriteGlass, moreGlass] {
+            glass.cornerRadius = btnSize * 0.5
+        }
         infoGlass.frame = NSRect(x: startX, y: 0, width: btnSize, height: btnSize)
         favoriteGlass.frame = NSRect(x: startX + btnSize + btnSpacing, y: 0, width: btnSize, height: btnSize)
-        moreGlass.frame = NSRect(x: startX + (btnSize + btnSpacing) * 2, y: 0, width: btnSize, height: btnSize)
+        moreGlass.frame = NSRect(x: startX + (btnSize + btnSpacing) * 2.0, y: 0, width: btnSize, height: btnSize)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)

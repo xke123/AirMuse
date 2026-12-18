@@ -62,7 +62,9 @@ final class SidebarCategoryItemView: NSView {
     }
 
     private var currentFont: NSFont {
-        NSFont.systemFont(ofSize: 13.5, weight: isSelected ? .semibold : .regular)
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let fontSize = round(11.25 * s * 2.0) / 2.0
+        return NSFont.systemFont(ofSize: fontSize, weight: isSelected ? .semibold : .regular)
     }
 
     private var currentTextColor: NSColor {
@@ -278,6 +280,7 @@ open class LibrarySidebarView: NSVisualEffectView {
     private let scrollView = NSScrollView()
     private let stackView = NSStackView()
     private var categoryViews: [SidebarCategoryItemView] = []
+    private var rowHeightConstraints: [NSLayoutConstraint] = []
     public private(set) var selectedIndex: Int = 0
     public private(set) var categories: [SidebarCategory] = []
     private var topHeaderView: NSView?
@@ -332,11 +335,33 @@ open class LibrarySidebarView: NSVisualEffectView {
             name: MotionAccessibility.preferencesDidChangeNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScaleChanged),
+            name: GlassInteractionCoordinator.modeDidChangeNotification,
+            object: nil
+        )
         handleAccessibilityChanged()
     }
 
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleScaleChanged() {
+        let rowHeight = Self.scaledRowHeight
+        for constraint in rowHeightConstraints {
+            constraint.constant = rowHeight
+        }
+        for itemView in categoryViews {
+            itemView.needsDisplay = true
+            itemView.restartMarqueeAfterLayoutIfSelected()
+        }
+        needsLayout = true
+    }
+
+    private static var scaledRowHeight: CGFloat {
+        round(32.5 * GlassInteractionCoordinator.shared.uiScale)
     }
 
     @objc private func handleAccessibilityChanged() {
@@ -374,14 +399,18 @@ open class LibrarySidebarView: NSVisualEffectView {
         self.selectedIndex = selectedIndex
         stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         categoryViews.removeAll()
+        rowHeightConstraints.removeAll()
 
+        let rowHeight = Self.scaledRowHeight
         for (idx, cat) in categories.enumerated() {
             let itemView = SidebarCategoryItemView(title: cat.title)
             itemView.onClick = { [weak self] in
                 self?.categoryClicked(index: idx)
             }
             itemView.translatesAutoresizingMaskIntoConstraints = false
-            itemView.heightAnchor.constraint(equalToConstant: 39).isActive = true
+            let heightConstraint = itemView.heightAnchor.constraint(equalToConstant: rowHeight)
+            heightConstraint.isActive = true
+            rowHeightConstraints.append(heightConstraint)
             stackView.addArrangedSubview(itemView)
             categoryViews.append(itemView)
         }

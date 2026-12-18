@@ -1,4 +1,4 @@
-// Sources/UI/Auth/AppleMusicAccountView.swift
+// Sources/ProvidersUI/AppleMusic/Auth/AppleMusicAccountView.swift
 // M.log macOS – Native Liquid Glass Apple Music Account & Session View
 // Swift 6 strict concurrency – @MainActor
 

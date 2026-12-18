@@ -283,6 +283,16 @@ open class LibraryWindowController: NSWindowController {
         )
     }
 
+    /// Computes an adaptive left sidebar width (pt) proportional to container width and UI scale.
+    public static func adaptiveSidebarWidth(forContentWidth contentWidth: CGFloat, scale: CGFloat) -> CGFloat {
+        let s = max(1.0, scale)
+        let proportional = round(contentWidth * 0.30)
+        let minW = round(92.0 * s)
+        let maxW = round(160.0 * s)
+        let hardMax = max(84.0, round(contentWidth * 0.36))
+        return min(hardMax, max(minW, min(proportional, maxW)))
+    }
+
     private func layoutViews() {
         let s = GlassInteractionCoordinator.shared.uiScale
         let pBounds = panel.bounds
@@ -315,7 +325,7 @@ open class LibraryWindowController: NSWindowController {
         guard bounds.width > 20 && bounds.height > 20 else { return }
 
         let topBarH: CGFloat = 34
-        let sidebarW: CGFloat = 126
+        let sidebarW = Self.adaptiveSidebarWidth(forContentWidth: bounds.width, scale: s)
         let padding: CGFloat = 6
 
         topBar.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: topBarH)
@@ -330,7 +340,7 @@ open class LibraryWindowController: NSWindowController {
             artistSidebarHeader.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isArtistMode {
-            let headerH = artistSidebarHeader.currentPreferredHeight
+            let headerH = artistSidebarHeader.preferredHeight(forWidth: sidebarW)
             let headerGap: CGFloat = 6
             artistSidebarHeader.isHidden = false
             artistSidebarHeader.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: headerH)

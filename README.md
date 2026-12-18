@@ -21,7 +21,7 @@ AirMuse 是一个跨平台桌面音乐微悬浮播放器与流媒体套件，灵
 - **主播放器**：左右两栏紧凑布局（左栏常驻专辑封面，右栏展示曲目信息/悬停控制与胶囊进度条），支持鼠标跨越中线与触碰玻璃边界的光学镜面扫光；顶栏集成启动动画切换、缩放倍率、模式动画时长、渲染模式、置顶/迷你/最小化/退出等按钮；底栏集成多音源入口与 Liquid Fusion 双玻璃播放队列浮层。
 - **独立迷你模式与横向调宽**：全透明水晶玻璃条支持鼠标/边缘横向拉伸调宽，非悬停状态下每 10 秒垂直轮播歌曲名、歌手与专辑，文字采用柔和暗雾光晕渲染；切换 Normal ⇄ Mini 时遵循三步编排时序并支持任意时刻中途打断反向恢复。
 - **桌面歌词窗**：同步滚动歌词、翻译支持、滚轮/按钮延迟微调（±0.5s）；基于 `LyricsRelativeAnchor` 保持与主面板反向边缘齐平对齐，并通过纯 GPU `LyricsTransitionOverlayView` 完成两段式收起与展开至单行迷你歌词条。
-- **平台解耦架构与多源媒体系统**：通过 `PlatformRuntime`、`Application` 与独立隔离的 `AppleMusicIntegrationUI`（以及不链接 Apple Music 适配器的独立验证宿主 `FixtureHost`）解耦上层交互与音源；集成统一的 Media Action System、播放来源追踪（`PlaybackOrigin`）、电台会话及 SWR 缓存。
+- **平台解耦架构与多源媒体系统**：通过 `PlatformRuntime`、`Application` 与独立隔离的 `ProvidersUI`（按平台组织的账号与认证界面，如 `AppleMusic/Auth/`）以及不链接 Apple Music 适配器的独立验证宿主 `FixtureHost` 解耦上层交互与音源；集成统一的 Media Action System、播放来源追踪（`PlaybackOrigin`）、电台会话及 SWR 缓存。
 - **本地可观测性与诊断中心**：全链路结构化本地日志、敏感信息脱敏、状态快照与内置诊断中心窗口（详见 `AirMuse_macOS/docs/observability/`）。
 
 ---
@@ -42,7 +42,7 @@ AirMuse/
 │   │   ├── Lyrics/               # LyricsRepositoryV2 同步歌词引擎
 │   │   ├── DesignSystem/         # 原版皮肤、九宫格玻璃、Liquid Glass、BrandLogoRenderer、启动形变层
 │   │   ├── UI/                   # Player、MiniPlayer、Lyrics、Library、UnifiedStageController、Log
-│   │   ├── AppleMusicIntegrationUI/ # 隔离的 Apple Music 授权与网页认证 UI
+│   │   ├── ProvidersUI/              # 隔离的各平台专属账号与认证 UI（如 AppleMusic/Auth/）
 │   │   ├── App/                  # AppDelegate、AppLifecycleCoordinator 与组合根
 │   │   └── FixtureHost/          # 不依赖 Apple Music 适配器的独立 UI/动效宿主
 │   ├── Tests/                    # DomainTests / PlaybackTests / Unit / DesignSystemTests / VisualRegression

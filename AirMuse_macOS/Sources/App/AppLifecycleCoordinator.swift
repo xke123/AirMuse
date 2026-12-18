@@ -8,7 +8,7 @@ import Lyrics
 import Providers
 import DesignSystem
 import UI
-import AppleMusicIntegrationUI
+import ProvidersUI
 import Infrastructure
 
 // MARK: - AppLifecycleCoordinator
