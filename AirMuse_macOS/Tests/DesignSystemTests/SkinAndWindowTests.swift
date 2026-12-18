@@ -6,7 +6,7 @@ import CoreGraphics
 @testable import Domain
 @testable import Playback
 
-@Suite("AirMuse Original Skin & Window Restoration Tests")
+@Suite("M.log Original Skin & Window Restoration Tests")
 @MainActor
 struct SkinAndWindowTests {
 

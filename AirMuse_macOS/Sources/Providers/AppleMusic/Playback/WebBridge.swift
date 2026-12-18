@@ -43,7 +43,7 @@ public enum WebBridgeInboundEvent: Sendable, Equatable {
 // MARK: - WebBridgeParser
 
 public enum WebBridgeParser: Sendable {
-    public static let messageHandlerName = "airmusePlayerBridge"
+    public static let messageHandlerName = "mlogPlayerBridge"
 
     /// Parses and validates an inbound script message against the active `engineInstanceID`.
     /// Rejects malformed payloads or messages belonging to a stale engine instance.

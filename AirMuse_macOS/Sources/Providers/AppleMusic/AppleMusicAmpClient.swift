@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/AppleMusicAmpClient.swift
-// AirMuse macOS – Direct client for Apple Music Amp-API (Web REST API)
+// M.log macOS – Direct client for Apple Music Amp-API (Web REST API)
 // Ported from AirMuse_Remastered apple_music_provider.js
 // Swift 6 strict concurrency
 

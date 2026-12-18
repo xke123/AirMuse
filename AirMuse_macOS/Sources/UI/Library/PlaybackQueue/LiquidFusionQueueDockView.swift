@@ -7,7 +7,7 @@ import Infrastructure
 // MARK: - Drag Pasteboard Type
 
 private extension NSPasteboard.PasteboardType {
-    static let airMuseQueueEntryIDs = NSPasteboard.PasteboardType("com.airmuse.queue.entryIDs")
+    static let mLogQueueEntryIDs = NSPasteboard.PasteboardType("com.mlog.queue.entryIDs")
 }
 
 // MARK: - QueueTableView
@@ -508,7 +508,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         tableView.delegate = self
         tableView.doubleAction = #selector(tableDoubleClicked)
         tableView.target = self
-        tableView.registerForDraggedTypes([.airMuseQueueEntryIDs])
+        tableView.registerForDraggedTypes([.mLogQueueEntryIDs])
         tableView.setDraggingSourceOperationMask(.move, forLocal: true)
         tableView.onDeleteKey = { [weak self] in self?.removeSelectedEntries() }
         tableView.onEscapeKey = { [weak self] in self?.setExpanded(false) }
@@ -1790,7 +1790,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         let selected = tableView.selectedRowIndexes.contains(row)
             ? tableView.selectedRowIndexes.compactMap { displayedEntries.indices.contains($0) ? displayedEntries[$0].id.uuidString : nil }
             : [displayedEntries[row].id.uuidString]
-        pbItem.setString(selected.joined(separator: ","), forType: .airMuseQueueEntryIDs)
+        pbItem.setString(selected.joined(separator: ","), forType: .mLogQueueEntryIDs)
         return pbItem
     }
 
@@ -1813,7 +1813,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         dropOperation: NSTableView.DropOperation
     ) -> Bool {
         guard snapshot.capabilities.canReorder,
-              let raw = info.draggingPasteboard.string(forType: .airMuseQueueEntryIDs) else {
+              let raw = info.draggingPasteboard.string(forType: .mLogQueueEntryIDs) else {
             return false
         }
         let ids = raw.split(separator: ",").compactMap { UUID(uuidString: String($0)) }

@@ -13,9 +13,9 @@ import DesignSystem
 public final class CarouselHaloTextView: NSView {
 
     private let ownerID = "CarouselHaloText-\(UUID().uuidString)"
-    private var items: [String] = ["AirMuse Ready"]
+    private var items: [String] = ["乐志"]
     private var currentIndex: Int = 0
-    private var currentLine: String = "AirMuse Ready"
+    private var currentLine: String = "乐志"
     private var previousLine: String?
     private var slideProgress: CGFloat = 1.0
     private var marqueeOffset: CGFloat = 0.0
@@ -37,7 +37,7 @@ public final class CarouselHaloTextView: NSView {
 
     public func setItems(_ newItems: [String]) {
         let cleaned = newItems.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let normalized = cleaned.isEmpty ? ["AirMuse Ready"] : cleaned
+        let normalized = cleaned.isEmpty ? ["乐志"] : cleaned
         guard normalized != items else { return }
 
         items = normalized
@@ -459,7 +459,7 @@ open class MiniPlayerView: GlassMiniPlayer {
         lyricsButton.onClick = { [weak self] in self?.onToggleLyrics?() }
         expandButton.toolTip = "展开主界面"
         expandButton.onClick = { [weak self] in self?.onExpand?() }
-        quitButton.toolTip = "退出 AirMuse"
+        quitButton.toolTip = "退出乐志"
         quitButton.onClick = { [weak self] in
             if let onQuit = self?.onQuit { onQuit() } else { NSApp.terminate(nil) }
         }
@@ -762,7 +762,7 @@ open class MiniPlayerView: GlassMiniPlayer {
         if let track = state.currentTrack {
             carouselView.setItems([track.title, track.artistName, track.albumTitle])
         } else {
-            carouselView.setItems(["AirMuse Ready"])
+            carouselView.setItems(["乐志"])
         }
 
         refreshTimeDisplay()

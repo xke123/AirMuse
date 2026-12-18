@@ -1,18 +1,18 @@
 // swift-tools-version: 6.2
-// AirMuse macOS – Swift Package Manager manifest
+// M.log macOS – Swift Package Manager manifest
 // Deployment target: macOS 26  |  Swift 6 strict concurrency
 
 import PackageDescription
 
 let package = Package(
-    name: "AirMuse",
+    name: "M.log",
     defaultLocalization: "en",
     platforms: [
         .macOS(.v26)
     ],
     products: [
         // Main executable
-        .executable(name: "AirMuse", targets: ["App"]),
+        .executable(name: "M.log", targets: ["App"]),
         // Standalone fixture host (no Apple Music Adapter)
         .executable(name: "FixtureHost", targets: ["FixtureHost"]),
         // Shared domain library (models + protocols)

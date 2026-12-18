@@ -159,7 +159,7 @@ public final class WebLoginController: NSObject {
     private var activeAttemptID: UUID?
     private var loginWebView: WKWebView?
     private var cookieObserverInstalled = false
-    private let handlerName = "airmuseAuthBridge"
+    private let handlerName = "mlogAuthBridge"
 
     public var onUnsupportedFlow: ((String) -> Void)?
 

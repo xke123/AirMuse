@@ -59,7 +59,7 @@ public enum BrandLogoRenderer {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Music.Log"
+        image.accessibilityDescription = "乐志"
         return image
     }
 

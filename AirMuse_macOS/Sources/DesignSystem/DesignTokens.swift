@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - DesignTokens
 
-/// Shared design tokens for AirMuse macOS Liquid Glass UI.
+/// Shared design tokens for M.log macOS Liquid Glass UI.
 @MainActor
 public enum DesignTokens {
 

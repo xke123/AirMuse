@@ -1331,6 +1331,32 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
 
                 do {
                     try await engine.execute(.playItem(id: target.providerResourceID, kind: target.kind, startIndex: 0), context: ctx)
+                } catch CoreError.engineUnavailable {
+                    if let session = activeSession, targetGen == playbackGeneration {
+                        do {
+                            try await engine.prepare(sessionContext: session, deadlineSeconds: 25.0)
+                            if targetGen == playbackGeneration {
+                                let freshEngineID = await engine.engineInstanceID
+                                let retryCtx = PlaybackOperationContext(
+                                    sessionID: sessionID,
+                                    engineInstanceID: freshEngineID,
+                                    operationID: targetGen,
+                                    trackID: target.providerResourceID
+                                )
+                                try await engine.execute(.playItem(id: target.providerResourceID, kind: target.kind, startIndex: 0), context: retryCtx)
+                            }
+                        } catch {
+                            if targetGen == playbackGeneration {
+                                actualStatus = .failed(error.localizedDescription)
+                                queueManager.markPendingFailed()
+                                await publishToStore(includeQueue: true)
+                            }
+                        }
+                    } else if targetGen == playbackGeneration {
+                        actualStatus = .failed(CoreError.engineUnavailable("没有活动的播放引擎").localizedDescription)
+                        queueManager.markPendingFailed()
+                        await publishToStore(includeQueue: true)
+                    }
                 } catch {
                     if targetGen == playbackGeneration {
                         actualStatus = .failed(error.localizedDescription)
@@ -1416,7 +1442,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
                         DiagnosticEventPayload(
                             context: DiagnosticContext(engineInstanceID: currentEngineID, playbackGeneration: activePlayGeneration, operationID: ctx.operationID),
                             fields: ["stage": .string("engine_state")],
-                            error: DiagnosticErrorInfo(domain: "AirMuse.Engine", code: "failed", stage: "playback", safeSummary: LogSanitizer.redact(msg)),
+                            error: DiagnosticErrorInfo(domain: "M.log.Engine", code: "failed", stage: "playback", safeSummary: LogSanitizer.redact(msg)),
                             message: "Engine reported playback failure"
                         )
                     }

@@ -1,5 +1,5 @@
 // Sources/Infrastructure/KeychainStore.swift
-// AirMuse macOS – Secure Keychain storage for OAuth tokens, etc.
+// M.log macOS – Secure Keychain storage for OAuth tokens, etc.
 
 import Foundation
 import Security
@@ -20,7 +20,7 @@ public struct KeychainStore: Sendable {
 
     private let service: String
 
-    public init(service: String = "com.airmuse.keychain") {
+    public init(service: String = "com.mlog.keychain") {
         self.service = service
     }
 

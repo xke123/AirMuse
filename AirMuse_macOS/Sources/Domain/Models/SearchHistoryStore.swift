@@ -7,7 +7,7 @@ import Foundation
 public final class SearchHistoryStore {
 
     public static let defaultMaxCount = 5
-    public static let defaultStorageKey = "AirMuse_SearchHistory_v1"
+    public static let defaultStorageKey = "MLog_SearchHistory_v1"
 
     private let defaults: UserDefaults
     private let storageKey: String

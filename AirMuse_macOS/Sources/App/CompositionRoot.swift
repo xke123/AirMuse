@@ -10,7 +10,7 @@ import Providers
 
 // MARK: - CompositionRoot
 
-/// Central dependency assembly for AirMuse Core V2.
+/// Central dependency assembly for M.log Core V2.
 /// Replaces scattered `.shared` business singletons with explicit constructor injection.
 @MainActor
 public final class CompositionRoot {
@@ -47,7 +47,7 @@ public final class CompositionRoot {
 
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        let dbURL: URL = cacheDatabaseURL ?? cachesDir.appendingPathComponent("AirMuse/core_v2_cache.sqlite")
+        let dbURL: URL = cacheDatabaseURL ?? cachesDir.appendingPathComponent("M.log/core_v2_cache.sqlite")
         self.cacheDatabase = SQLiteDatabase(dbURL: dbURL)
         let cacheStore = SQLiteCacheStore(dbURL: dbURL, clock: clock)
         self.sqlCacheStore = cacheStore
@@ -90,7 +90,7 @@ public final class CompositionRoot {
         self.webLoginController = WebLoginController(dataStore: runtime.dataStore, sessionCoordinator: coordinator)
 
         self.lyricsEngine = LyricsEngine(store: store)
-        let lyricsDBURL = cachesDir.appendingPathComponent("AirMuse/lyrics_v2.sqlite")
+        let lyricsDBURL = cachesDir.appendingPathComponent("M.log/lyrics_v2.sqlite")
         self.lyricsRepository = LyricsRepositoryV2(store: store, dbURL: lyricsDBURL)
         let libraryRepo = LibraryRepositoryV2(cache: cacheStore, sessionCoordinator: coordinator)
         let provider = AppleMusicProvider(

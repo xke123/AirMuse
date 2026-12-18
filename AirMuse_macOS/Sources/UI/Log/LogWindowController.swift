@@ -39,7 +39,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     }
 
     private let panel = GlassPanel()
-    private let titleLabel = NSTextField(labelWithString: "AirMuse Diagnostics Center")
+    private let titleLabel = NSTextField(labelWithString: "乐志 诊断中心")
     private let badgeLabel = NSTextField(labelWithString: "0 条")
 
     private let tabControl = NSSegmentedControl(labels: ["事件", "状态快照", "性能"], trackingMode: .selectOne, target: nil, action: nil)
@@ -451,7 +451,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     @objc private func exportZipClicked() {
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [.zip]
-        savePanel.nameFieldStringValue = "AirMuse_Diagnostics_\(AppLogger.shared.runID.uuidString.prefix(8)).zip"
+        savePanel.nameFieldStringValue = "M.log_Diagnostics_\(AppLogger.shared.runID.uuidString.prefix(8)).zip"
         savePanel.begin { response in
             guard response == .OK, let url = savePanel.url else { return }
             Task {

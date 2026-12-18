@@ -648,7 +648,7 @@ public enum DiagnosticJSONLCodec {
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
-            let formatted = ISO8601DateFormatter.airmuseDiagnosticString(from: date)
+            let formatted = ISO8601DateFormatter.mlogDiagnosticString(from: date)
             try container.encode(formatted)
         }
         return encoder
@@ -659,7 +659,7 @@ public enum DiagnosticJSONLCodec {
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let str = try container.decode(String.self)
-            if let date = ISO8601DateFormatter.airmuseDiagnosticDate(from: str) {
+            if let date = ISO8601DateFormatter.mlogDiagnosticDate(from: str) {
                 return date
             }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(str)")
@@ -669,14 +669,14 @@ public enum DiagnosticJSONLCodec {
 }
 
 private extension ISO8601DateFormatter {
-    static func airmuseDiagnosticString(from date: Date) -> String {
+    static func mlogDiagnosticString(from date: Date) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         return formatter.string(from: date)
     }
 
-    static func airmuseDiagnosticDate(from string: String) -> Date? {
+    static func mlogDiagnosticDate(from string: String) -> Date? {
         let withFrac = ISO8601DateFormatter()
         withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = withFrac.date(from: string) { return d }

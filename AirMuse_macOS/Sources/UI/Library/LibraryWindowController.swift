@@ -151,7 +151,7 @@ open class LibraryWindowController: NSWindowController {
             }
         }
         if let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("AirMuse/MediaState", isDirectory: true) {
+            .appendingPathComponent("M.log/MediaState", isDirectory: true) {
             stateStore.configurePersistence(directory: cacheDir, ttlSeconds: 900)
         }
         stateObserverID = stateStore.addObserver { [weak self] normalizedKey, state in

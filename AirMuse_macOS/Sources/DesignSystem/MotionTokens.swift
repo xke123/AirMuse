@@ -3,7 +3,7 @@ import QuartzCore
 
 // MARK: - MotionTokens
 
-/// Centralized timing, spring, geometry, and physics tokens for AirMuse Motion V2 (M01–M26).
+/// Centralized timing, spring, geometry, and physics tokens for M.log Motion V2 (M01–M26).
 /// Spec values serve as calibrated baseline targets; runtime accessibility overrides apply via `MotionCoordinator`.
 public enum MotionTokens {
 

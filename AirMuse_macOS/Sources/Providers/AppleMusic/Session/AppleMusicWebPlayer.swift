@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/Session/AppleMusicWebPlayer.swift
-// AirMuse macOS – Apple Music Official WebKit Player Engine
+// M.log macOS – Apple Music Official WebKit Player Engine
 // Swift 6 strict concurrency – @MainActor throughout WebKit operations
 // Drives window.MusicKit.getInstance() inside WKWebView with authorized dataStore
 // Streams full tracks from 0:00, radio stations, playlists, and albums without paid Apple Developer keys.
@@ -97,7 +97,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
     private var lastPlaybackEndedTime: Date?
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private static let officialWebURL = URL(string: "https://music.apple.com")!
-    private let messageHandlerName = "airmusePlayerBridge"
+    private let messageHandlerName = "mlogPlayerBridge"
 
     // MARK: - Init
 
@@ -124,7 +124,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
         let bridgeScriptSource = """
         (function() {
             'use strict';
-            var BRIDGE = 'airmusePlayerBridge';
+            var BRIDGE = 'mlogPlayerBridge';
             function post(event, payload) {
                 if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[BRIDGE]) {
                     window.webkit.messageHandlers[BRIDGE].postMessage(Object.assign({ event: event }, payload || {}));
@@ -132,7 +132,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
             }
 
             function notifyTime() {
-                if (window.__airmuseTransitioning) return;
+                if (window.__mlogTransitioning) return;
                 var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
                 var item = mk ? mk.nowPlayingItem : null;
                 var cur = 0;
@@ -354,15 +354,15 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
         preload()
         let js = """
         try {
-            window.__airmusePlayCmdId = cmdId;
-            window.__airmuseTransitioning = true;
+            window.__mlogPlayCmdId = cmdId;
+            window.__mlogTransitioning = true;
             var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
-            if (!mk) { window.__airmuseTransitioning = false; return { ok: false, error: "MusicKit not loaded" }; }
+            if (!mk) { window.__mlogTransitioning = false; return { ok: false, error: "MusicKit not loaded" }; }
             if (uToken && !mk.musicUserToken) {
                 mk.musicUserToken = uToken;
             }
             if (!mk.isAuthorized) {
-                window.__airmuseTransitioning = false;
+                window.__mlogTransitioning = false;
                 return { ok: false, error: "WEB_NOT_AUTHORIZED" };
             }
             mk.volume = targetVol;
@@ -380,10 +380,10 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
                     await mk.setQueue({ songs: [cleanId] });
                 }
             }
-            if (window.__airmusePlayCmdId !== cmdId) {
+            if (window.__mlogPlayCmdId !== cmdId) {
                 return { ok: false, cancelled: true };
             }
-            window.__airmuseTransitioning = false;
+            window.__mlogTransitioning = false;
             await Promise.race([
                 Promise.resolve(mk.play()),
                 new Promise(function(resolve) { setTimeout(resolve, 1500); })
@@ -411,7 +411,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
         preload()
         let js = """
         try {
-            window.__airmusePlayCmdId = cmdId;
+            window.__mlogPlayCmdId = cmdId;
             var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
             if (!mk) return { ok: false, error: "MusicKit not loaded" };
             if (uToken && !mk.musicUserToken) {
@@ -425,7 +425,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
                 try { mk.stop(); } catch(e) {}
             }
             await mk.setQueue({ station: String(trackId) });
-            if (window.__airmusePlayCmdId !== cmdId) {
+            if (window.__mlogPlayCmdId !== cmdId) {
                 return { ok: false, cancelled: true };
             }
             await Promise.race([
@@ -445,7 +445,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
         preload()
         let js = """
         try {
-            window.__airmusePlayCmdId = cmdId;
+            window.__mlogPlayCmdId = cmdId;
             var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
             if (!mk) return { ok: false, error: "MusicKit not loaded" };
             if (uToken && !mk.musicUserToken) {
@@ -465,7 +465,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
             } catch(e1) {
                 await mk.setQueue({ playlist: rawId, startWith: startIndex });
             }
-            if (window.__airmusePlayCmdId !== cmdId) {
+            if (window.__mlogPlayCmdId !== cmdId) {
                 return { ok: false, cancelled: true };
             }
             await Promise.race([
@@ -485,7 +485,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
         preload()
         let js = """
         try {
-            window.__airmusePlayCmdId = cmdId;
+            window.__mlogPlayCmdId = cmdId;
             var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
             if (!mk) return { ok: false, error: "MusicKit not loaded" };
             if (uToken && !mk.musicUserToken) {
@@ -505,7 +505,7 @@ public final class AppleMusicWebPlayer: NSObject, WKNavigationDelegate, WKScript
             } catch(e1) {
                 await mk.setQueue({ album: rawId, startWith: startIndex });
             }
-            if (window.__airmusePlayCmdId !== cmdId) {
+            if (window.__mlogPlayCmdId !== cmdId) {
                 return { ok: false, cancelled: true };
             }
             await Promise.race([

@@ -58,7 +58,7 @@ open class PlayerWindowController: NSWindowController {
         progressTask?.cancel()
     }
 
-    private static let miniWidth1xKey = "AirMuse_MiniPlayerWidth1x"
+    private static let miniWidth1xKey = "MLog_MiniPlayerWidth1x"
 
     /// Custom logical width (at 1× scale) for Mini mode; Normal mode stays fixed at `mainPlayerWidth`.
     public var customMiniPlayerWidth1x: CGFloat = {

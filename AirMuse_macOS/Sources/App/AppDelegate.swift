@@ -1,7 +1,7 @@
 import AppKit
 import DesignSystem
 
-/// Root application delegate for AirMuse macOS.
+/// Root application delegate for M.log macOS.
 /// Delegates startup, 2-second logo splash, parallel background warm-up, and shutdown to `AppLifecycleCoordinator`.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -42,17 +42,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = BrandLogoRenderer.makeMenuBarTemplateImage()
-            button.toolTip = "AirMuse"
+            button.toolTip = "乐志"
         }
 
         let menu = NSMenu()
-        let showItem = NSMenuItem(title: "显示 AirMuse", action: #selector(activateApp), keyEquivalent: "")
+        let showItem = NSMenuItem(title: "显示乐志", action: #selector(activateApp), keyEquivalent: "")
         showItem.target = self
         menu.addItem(showItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 AirMuse", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "退出乐志", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 

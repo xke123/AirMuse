@@ -1,5 +1,5 @@
 // Tests/Unit/AppleMusicSessionTests.swift
-// AirMuse macOS – Automated Tests for Apple Music Authentication & Session Management
+// M.log macOS – Automated Tests for Apple Music Authentication & Session Management
 // Swift 6 strict concurrency
 
 import Testing
@@ -328,7 +328,7 @@ struct AppleMusicSessionTests {
 
     @Test @MainActor func testSignOutClearsStateAndBumpsGeneration() async {
         let testDataStore = WKWebsiteDataStore.nonPersistent()
-        let testKeychain = KeychainStore(service: "com.airmuse.test.apple_music.\(UUID().uuidString)")
+        let testKeychain = KeychainStore(service: "com.mlog.test.apple_music.\(UUID().uuidString)")
         let testAmp = AppleMusicAmpClient()
         let manager = AppleMusicSessionManager(ampClient: testAmp, keychain: testKeychain, dataStore: testDataStore)
 
@@ -343,7 +343,7 @@ struct AppleMusicSessionTests {
 
     @Test @MainActor func testResetSessionClearsCapturedDevToken() async {
         let testDataStore = WKWebsiteDataStore.nonPersistent()
-        let testKeychain = KeychainStore(service: "com.airmuse.test.apple_music.\(UUID().uuidString)")
+        let testKeychain = KeychainStore(service: "com.mlog.test.apple_music.\(UUID().uuidString)")
         let testAmp = AppleMusicAmpClient(devToken: "custom-dev", userToken: "custom-user")
         let manager = AppleMusicSessionManager(ampClient: testAmp, keychain: testKeychain, dataStore: testDataStore)
 
@@ -356,7 +356,7 @@ struct AppleMusicSessionTests {
 
     @Test @MainActor func testRestoreSessionFromStorageLoggedOutWhenNoToken() async {
         let testDataStore = WKWebsiteDataStore.nonPersistent()
-        let testKeychain = KeychainStore(service: "com.airmuse.test.apple_music.\(UUID().uuidString)")
+        let testKeychain = KeychainStore(service: "com.mlog.test.apple_music.\(UUID().uuidString)")
         let testAmp = AppleMusicAmpClient()
         let manager = AppleMusicSessionManager(ampClient: testAmp, keychain: testKeychain, dataStore: testDataStore)
 
@@ -366,7 +366,7 @@ struct AppleMusicSessionTests {
 
     @Test @MainActor func testVerifyAndApplyTokenMismatchGenerationIsDropped() async {
         let testDataStore = WKWebsiteDataStore.nonPersistent()
-        let testKeychain = KeychainStore(service: "com.airmuse.test.apple_music.\(UUID().uuidString)")
+        let testKeychain = KeychainStore(service: "com.mlog.test.apple_music.\(UUID().uuidString)")
         let testAmp = AppleMusicAmpClient()
         let manager = AppleMusicSessionManager(ampClient: testAmp, keychain: testKeychain, dataStore: testDataStore)
 

@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/AppleMusicProvider.swift
-// AirMuse macOS – Apple Music provider via MusicKit
+// M.log macOS – Apple Music provider via MusicKit
 // Swift 6 strict concurrency
 
 import Foundation
@@ -1183,7 +1183,7 @@ public actor AppleMusicProvider:
 
         var req = URLRequest(url: url)
         req.timeoutInterval = 4.0
-        req.setValue("AirMuse/2.0 (macOS)", forHTTPHeaderField: "User-Agent")
+        req.setValue("M.log/2.0 (macOS)", forHTTPHeaderField: "User-Agent")
 
         AppLogger.shared.log(category: .network, level: .debug, message: "发起 LRCLIB 歌词请求: \(urlStr)")
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -1367,7 +1367,7 @@ private extension Artist {
 }
 
 public extension Notification.Name {
-    static let appleMusicRequiresAuthentication = Notification.Name("AirMuseAppleMusicRequiresAuthenticationNotification")
+    static let appleMusicRequiresAuthentication = Notification.Name("MLogAppleMusicRequiresAuthenticationNotification")
 }
 
 extension AppleMusicProvider: MediaResourceMutationProvider {}

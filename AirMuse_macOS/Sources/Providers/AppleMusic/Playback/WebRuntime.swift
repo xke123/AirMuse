@@ -170,7 +170,7 @@ public final class WebRuntime: NSObject {
             function post(event, payload) {
                 if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[BRIDGE]) {
                     window.webkit.messageHandlers[BRIDGE].postMessage(
-                        Object.assign({ event: event, engineInstanceID: ENGINE_ID, operationID: window.__airmuseOpId || 0 }, payload || {})
+                        Object.assign({ event: event, engineInstanceID: ENGINE_ID, operationID: window.__mlogOpId || 0 }, payload || {})
                     );
                 }
             }
@@ -217,7 +217,7 @@ public final class WebRuntime: NSObject {
                             emitNowPlaying(mk);
                         }
                         var isEndedState = (s === 5 || s === 9 || s === 10);
-                        var isAtEOF = (!window.__airmuseTransitioning && dur > 5 && cur >= dur - 1.2 && (s === 3 || s === 4 || s === 0));
+                        var isAtEOF = (!window.__mlogTransitioning && dur > 5 && cur >= dur - 1.2 && (s === 3 || s === 4 || s === 0));
                         if (isEndedState || isAtEOF) {
                             post('playbackEnded', {
                                 currentPlaybackTime: cur,
@@ -226,7 +226,7 @@ public final class WebRuntime: NSObject {
                         }
                     });
                     mk.addEventListener('playbackTimeDidChange', function() {
-                        if (window.__airmuseTransitioning) return;
+                        if (window.__mlogTransitioning) return;
                         post('playbackTimeDidChange', {
                             currentPlaybackTime: mk.currentPlaybackTime || 0,
                             currentPlaybackDuration: mk.currentPlaybackDuration || 0

@@ -1,5 +1,5 @@
 // Sources/Infrastructure/NetworkSession.swift
-// AirMuse macOS – URLSession wrapper with timeout, retry, and cancellation
+// M.log macOS – URLSession wrapper with timeout, retry, and cancellation
 
 import Foundation
 

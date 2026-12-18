@@ -1,5 +1,5 @@
 // Sources/Providers/Spotify/SpotifyProvider.swift
-// AirMuse macOS – Spotify provider via WKWebView (Web Playback SDK)
+// M.log macOS – Spotify provider via WKWebView (Web Playback SDK)
 // Swift 6 strict concurrency – all WebView ops on @MainActor
 // NOTE: Requires a valid Spotify Client ID in SpotifyConfiguration.clientID.
 //       No tokens, secrets, or cookies are embedded in this source file.
@@ -15,12 +15,12 @@ import Infrastructure
 public struct SpotifyConfiguration: Sendable {
     /// OAuth 2.0 Client ID obtained from Spotify Developer Dashboard (provided by user at runtime).
     public var clientID: String
-    /// Custom URI scheme registered in the app (e.g. "airmuse://spotify/callback").
+    /// Custom URI scheme registered in the app (e.g. "mlog://spotify/callback").
     public var redirectURI: String
     public var scopes: [String]
 
     public init(clientID: String,
-                redirectURI: String = "airmuse://spotify/callback",
+                redirectURI: String = "mlog://spotify/callback",
                 scopes: [String] = [
                     "streaming", "user-read-email", "user-read-private",
                     "user-library-read", "user-read-playback-state",

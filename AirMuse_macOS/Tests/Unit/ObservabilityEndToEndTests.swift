@@ -87,7 +87,7 @@ struct ObservabilityEndToEndTests {
         #expect(FileManager.default.fileExists(atPath: zipURL.path))
         #expect(result.manifest.exportedEventCount >= 1)
         #expect(!result.manifest.files.isEmpty)
-        #expect(result.summaryMarkdown.contains("# AirMuse Diagnostics Summary"))
+        #expect(result.summaryMarkdown.contains("# M.log Diagnostics Summary"))
 
         // Unzip and verify canary absence & JSONL integrity
         let unzipDir = dir.appendingPathComponent("unzipped", isDirectory: true)

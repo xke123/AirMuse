@@ -289,15 +289,15 @@ public final class UnifiedStageController {
     }
 
     private enum Keys {
-        static let hasAnchor = "AirMuse_UnifiedAnchorSaved"
-        static let anchorX = "AirMuse_UnifiedAnchorX"
-        static let anchorY = "AirMuse_UnifiedAnchorY"
-        static let hasLyricsAnchor = "AirMuse_LyricsAnchorSaved"
-        static let lyricsAnchorH = "AirMuse_LyricsAnchorH"
-        static let lyricsAnchorV = "AirMuse_LyricsAnchorV"
-        static let lyricsAnchorDX = "AirMuse_LyricsAnchorDX"
-        static let lyricsAnchorDY = "AirMuse_LyricsAnchorDY"
-        static let lyricsAnchorNormalized1x = "AirMuse_LyricsAnchorNormalized1x"
+        static let hasAnchor = "MLog_UnifiedAnchorSaved"
+        static let anchorX = "MLog_UnifiedAnchorX"
+        static let anchorY = "MLog_UnifiedAnchorY"
+        static let hasLyricsAnchor = "MLog_LyricsAnchorSaved"
+        static let lyricsAnchorH = "MLog_LyricsAnchorH"
+        static let lyricsAnchorV = "MLog_LyricsAnchorV"
+        static let lyricsAnchorDX = "MLog_LyricsAnchorDX"
+        static let lyricsAnchorDY = "MLog_LyricsAnchorDY"
+        static let lyricsAnchorNormalized1x = "MLog_LyricsAnchorNormalized1x"
     }
 
     public let hostWindow: PlayerWindow

@@ -303,20 +303,20 @@ public actor AppleMusicWebEngine: PlaybackEngineProtocol {
 
         return """
         try {
-            window.__airmuseOpId = opId;
-            window.__airmuseTransitioning = true;
+            window.__mlogOpId = opId;
+            window.__mlogTransitioning = true;
             var mk = window.MusicKit && window.MusicKit.getInstance ? window.MusicKit.getInstance() : null;
-            if (!mk) { window.__airmuseTransitioning = false; return { ok: false, error: 'MusicKit not loaded' }; }
+            if (!mk) { window.__mlogTransitioning = false; return { ok: false, error: 'MusicKit not loaded' }; }
             if (uToken && !mk.musicUserToken) { mk.musicUserToken = uToken; }
-            if (!mk.isAuthorized) { window.__airmuseTransitioning = false; return { ok: false, error: 'WEB_NOT_AUTHORIZED' }; }
+            if (!mk.isAuthorized) { window.__mlogTransitioning = false; return { ok: false, error: 'WEB_NOT_AUTHORIZED' }; }
             if (mk.isPlaying) { try { mk.stop(); } catch(e) {} }
             \(queueExpr)
-            if (window.__airmuseOpId !== opId) { return { ok: false, cancelled: true }; }
-            window.__airmuseTransitioning = false;
+            if (window.__mlogOpId !== opId) { return { ok: false, cancelled: true }; }
+            window.__mlogTransitioning = false;
             await Promise.race([Promise.resolve(mk.play()), new Promise(function(r) { setTimeout(r, 1500); })]);
             return { ok: true };
         } catch(e) {
-            window.__airmuseTransitioning = false;
+            window.__mlogTransitioning = false;
             return { ok: false, error: String(e && e.message ? e.message : e) };
         }
         """

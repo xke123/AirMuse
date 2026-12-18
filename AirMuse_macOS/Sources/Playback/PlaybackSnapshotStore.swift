@@ -137,7 +137,15 @@ public actor PlaybackSnapshotStore {
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
-            self.fileURL = appSupport.appendingPathComponent("AirMuse/playback_snapshot_v2.json")
+            let targetDir = appSupport.appendingPathComponent("M.log", isDirectory: true)
+            let targetFile = targetDir.appendingPathComponent("playback_snapshot_v2.json")
+            let legacyFile = appSupport.appendingPathComponent("AirMuse/playback_snapshot_v2.json")
+            if !FileManager.default.fileExists(atPath: targetFile.path),
+               FileManager.default.fileExists(atPath: legacyFile.path) {
+                try? FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+                try? FileManager.default.copyItem(at: legacyFile, to: targetFile)
+            }
+            self.fileURL = targetFile
         }
     }
 

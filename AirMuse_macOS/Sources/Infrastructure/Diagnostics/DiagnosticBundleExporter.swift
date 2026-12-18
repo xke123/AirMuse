@@ -56,8 +56,8 @@ public enum DiagnosticBundleExporter {
     ) async throws -> DiagnosticExportResult {
         let exportRef = "\(logger.runID.uuidString.prefix(8))-\(Int(Date().timeIntervalSince1970))"
         let tempRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AirMuse_Diagnostics_\(exportRef)_\(UUID().uuidString.prefix(6))", isDirectory: true)
-        let bundleDir = tempRoot.appendingPathComponent("AirMuse_Diagnostics_\(exportRef)", isDirectory: true)
+            .appendingPathComponent("M.log_Diagnostics_\(exportRef)_\(UUID().uuidString.prefix(6))", isDirectory: true)
+        let bundleDir = tempRoot.appendingPathComponent("M.log_Diagnostics_\(exportRef)", isDirectory: true)
 
         defer {
             if createZip {
@@ -219,7 +219,7 @@ public enum DiagnosticBundleExporter {
     ) -> String {
         let errorEvents = retained.events.filter { $0.level >= .error }.suffix(10)
         var lines: [String] = [
-            "# AirMuse Diagnostics Summary",
+            "# M.log Diagnostics Summary",
             "- Version/Commit: \(environment.appVersion) (\(environment.buildNumber)) / \(environment.commit)",
             "- OS/Arch: \(environment.osVersion) (\(environment.arch))",
             "- Capture Mode: \(retained.metrics.mode.rawValue)",

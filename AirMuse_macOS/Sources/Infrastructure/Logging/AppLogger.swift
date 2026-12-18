@@ -202,7 +202,7 @@ public struct DiagnosticRetainedExport: Sendable {
 
 // MARK: - AppLogger
 
-/// Centralized, bounded, pre-sanitized, single-writer diagnostic logger for AirMuse macOS.
+/// Centralized, bounded, pre-sanitized, single-writer diagnostic logger for M.log macOS.
 public final class AppLogger: Sendable {
 
     public static let shared = AppLogger()
@@ -288,7 +288,7 @@ public final class AppLogger: Sendable {
         } else {
             let logsBase = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
-            resolvedDir = logsBase.appendingPathComponent("Logs/AirMuse", isDirectory: true)
+            resolvedDir = logsBase.appendingPathComponent("Logs/M.log", isDirectory: true)
         }
 
         self.runID = UUID()
@@ -775,7 +775,7 @@ public final class AppLogger: Sendable {
 
         var md = """
         ======================================================================
-        AirMuse macOS 诊断日志 (Diagnostics Report)
+        M.log macOS 诊断日志 (Diagnostics Report)
         生成时间: \(nowStr)
         版本/提交: \(environment.appVersion) (\(environment.buildNumber)) / \(environment.commit)
         运行环境: \(environment.osVersion) (\(environment.arch))

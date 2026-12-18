@@ -1,5 +1,5 @@
 // Sources/Infrastructure/ImageCache.swift
-// AirMuse macOS – Album artwork image cache (memory + disk, ≤50 MB memory cap)
+// M.log macOS – Album artwork image cache (memory + disk, ≤50 MB memory cap)
 
 import AppKit
 import CryptoKit
@@ -59,7 +59,7 @@ public final class ImageCache: Sendable {
         memoryCache.totalCostLimit = memoryLimitBytes
 
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        diskCacheURL = caches.appendingPathComponent("AirMuse/ImageCache", isDirectory: true)
+        diskCacheURL = caches.appendingPathComponent("M.log/ImageCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskCacheURL, withIntermediateDirectories: true)
 
         let config = URLSessionConfiguration.default

@@ -1,5 +1,5 @@
 // Sources/Providers/QQMusic/QQMusicProvider.swift
-// AirMuse macOS – QQ Music provider via WKWebView session adapter
+// M.log macOS – QQ Music provider via WKWebView session adapter
 // Swift 6 strict concurrency – all WebView ops on @MainActor
 // Loads y.qq.com and communicates via a JS bridge.
 // No user credentials, tokens, or cookies are embedded.
@@ -76,12 +76,12 @@ public actor QQMusicProvider:
     @MainActor
     public func injectBridgeScript(into webView: WKWebView) {
         // Injected script listens for DOM changes and page state, posting messages back via
-        // the AirMuse bridge handler. The script is defined entirely in Swift — no external
+        // the M.log bridge handler. The script is defined entirely in Swift — no external
         // string substitution occurs.
         let script = """
         (function() {
             'use strict';
-            const BRIDGE = 'airmuseBridge';
+            const BRIDGE = 'mlogBridge';
             function post(type, payload) {
                 if (window.webkit && window.webkit.messageHandlers[BRIDGE]) {
                     window.webkit.messageHandlers[BRIDGE].postMessage({ type: type, payload: payload });
@@ -125,7 +125,7 @@ public actor QQMusicProvider:
             detectPlaybackState();
 
             // Expose control surface for Swift-side commands
-            window.__airmuseQQ = {
+            window.__mlogQQ = {
                 playPause: function() {
                     const btn = document.querySelector('.btn_play, .js_btn_play');
                     if (btn) btn.click();
@@ -239,7 +239,7 @@ public actor QQMusicProvider:
     }
 
     public func setVolume(_ volume: Float) async throws {
-        let js = "if(window.__airmuseQQ && window.__airmuseQQ.setVolume) window.__airmuseQQ.setVolume(\(Double(volume)));"
+        let js = "if(window.__mlogQQ && window.__mlogQQ.setVolume) window.__mlogQQ.setVolume(\(Double(volume)));"
         await MainActor.run {
             _ = js  // evaluated via WebViewManager in full integration
         }
@@ -259,9 +259,9 @@ public actor QQMusicProvider:
     // MARK: - Private
 
     private func executeQQBridgeAction(_ action: String) async throws {
-        // Build a safe JS string calling only our injected __airmuseQQ surface.
+        // Build a safe JS string calling only our injected __mlogQQ surface.
         // `action` is a programmer-controlled literal — not user/external input.
-        let js = "if(window.__airmuseQQ) window.__airmuseQQ.\(action)();"
+        let js = "if(window.__mlogQQ) window.__mlogQQ.\(action)();"
         await MainActor.run {
             _ = js  // evaluated via WebViewManager in full integration
         }

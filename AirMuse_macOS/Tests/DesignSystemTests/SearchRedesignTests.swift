@@ -11,7 +11,7 @@ struct SearchRedesignTests {
 
     @Test("S01: SearchHistoryStore keeps max 5 deduplicated items, supports single delete and clearAll")
     func testSearchHistoryStore() {
-        let suiteName = "AirMuse.SearchHistoryTests.\(UUID().uuidString)"
+        let suiteName = "MLog.SearchHistoryTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 

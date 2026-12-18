@@ -17,20 +17,20 @@ public final class GlassInteractionCoordinator {
 
     public static let shared = GlassInteractionCoordinator()
 
-    public static let modeDidChangeNotification = Notification.Name("AirMuseRenderModeDidChange")
+    public static let modeDidChangeNotification = Notification.Name("MLogRenderModeDidChange")
 
     private enum Keys {
-        static let renderMode = "airmuse.ui.renderMode"
-        static let resolutionMode = "airmuse.ui.resolutionMode"
-        static let uiScale = "airmuse.ui.scale"
-        static let frostedNormalBars = "airmuse.ui.frostedNormalBars"
-        static let trackpadGestures = "airmuse.ui.trackpadGestures"
-        static let pinchModeGesture = "airmuse.ui.pinchModeGesture"
-        static let modeSequenceTotalDuration = "airmuse.ui.modeSequenceTotalDuration"
-        static let launchIntroStyle = "airmuse.ui.launchIntroStyle"
+        static let renderMode = "mlog.ui.renderMode"
+        static let resolutionMode = "mlog.ui.resolutionMode"
+        static let uiScale = "mlog.ui.scale"
+        static let frostedNormalBars = "mlog.ui.frostedNormalBars"
+        static let trackpadGestures = "mlog.ui.trackpadGestures"
+        static let pinchModeGesture = "mlog.ui.pinchModeGesture"
+        static let modeSequenceTotalDuration = "mlog.ui.modeSequenceTotalDuration"
+        static let launchIntroStyle = "mlog.ui.launchIntroStyle"
     }
 
-    public var renderMode: AirMuseRenderMode {
+    public var renderMode: MLogRenderMode {
         didSet {
             guard oldValue != renderMode else { return }
             UserDefaults.standard.set(renderMode.rawValue, forKey: Keys.renderMode)
@@ -113,7 +113,7 @@ public final class GlassInteractionCoordinator {
 
     public init() {
         if let raw = UserDefaults.standard.string(forKey: Keys.renderMode),
-           let mode = AirMuseRenderMode(rawValue: raw) {
+           let mode = MLogRenderMode(rawValue: raw) {
             self.renderMode = mode
         } else {
             self.renderMode = .enhanced

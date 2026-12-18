@@ -232,7 +232,7 @@ public enum LogSanitizer: Sendable {
             code = "storage"; retryable = false
         }
         return DiagnosticErrorInfo(
-            domain: "AirMuse.CoreError",
+            domain: "M.log.CoreError",
             code: code,
             stage: stage.map { sanitizeSingleLine($0, maxLength: 64) },
             retryable: retryable,

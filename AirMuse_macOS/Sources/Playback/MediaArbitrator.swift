@@ -4,7 +4,7 @@ import Domain
 // MARK: - MediaArbitrator
 
 /// Arbitrates between multiple music playback providers.
-/// Ported and modernized from AirMuse Windows MediaArbitrator.cpp.
+/// Ported and modernized from M.log Windows MediaArbitrator.cpp.
 /// Uses priority scoring and active-playback heuristics to select the best active provider.
 public actor MediaArbitrator {
 

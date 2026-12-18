@@ -1,5 +1,5 @@
 // Sources/Infrastructure/AppPrivateStore.swift
-// AirMuse macOS – Private sandboxed key-value store with hardware Data Protection and 0600 POSIX permissions.
+// M.log macOS – Private sandboxed key-value store with hardware Data Protection and 0600 POSIX permissions.
 // Stores non-critical session tokens and storefront IDs isolated to the user's private application support directory,
 // completely eliminating macOS Keychain ACL / code signature prompts for ad-hoc and locally compiled builds.
 
@@ -19,7 +19,14 @@ public final class AppPrivateStore: SecureKeyValueStore, @unchecked Sendable {
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
-            dir = appSupport.appendingPathComponent("AirMuse/Security", isDirectory: true)
+            dir = appSupport.appendingPathComponent("M.log/Security", isDirectory: true)
+            let legacyFile = appSupport.appendingPathComponent("AirMuse/Security", isDirectory: true).appendingPathComponent(fileName)
+            let targetFile = dir.appendingPathComponent(fileName)
+            if !FileManager.default.fileExists(atPath: targetFile.path),
+               FileManager.default.fileExists(atPath: legacyFile.path) {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                try? FileManager.default.copyItem(at: legacyFile, to: targetFile)
+            }
         }
 
         try? FileManager.default.createDirectory(

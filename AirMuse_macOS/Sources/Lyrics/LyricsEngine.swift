@@ -6,7 +6,7 @@ import Infrastructure
 // MARK: - LyricsEngine
 
 /// Actor-isolated engine that fetches, caches, and delivers timed lyrics.
-/// Corresponds to airmuse::LyricsEngine on the Windows side.
+/// Corresponds to mlog::LyricsEngine on the Windows side.
 public actor LyricsEngine {
 
     private let store: PlaybackStore

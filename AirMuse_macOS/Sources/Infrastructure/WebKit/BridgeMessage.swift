@@ -1,5 +1,5 @@
 // Sources/Infrastructure/WebKit/BridgeMessage.swift
-// AirMuse macOS – WebView JS Bridge message types
+// M.log macOS – WebView JS Bridge message types
 // Swift 6 strict concurrency – All types Sendable, decoded via JSONDecoder (no string concatenation)
 
 import Foundation
@@ -25,7 +25,7 @@ public struct BridgeEnvelope: Codable, Sendable {
     }
 }
 
-/// A discriminated union of all payload variants understood by AirMuse.
+/// A discriminated union of all payload variants understood by M.log.
 public enum BridgePayload: Sendable {
     case nowPlaying(NowPlayingPayload)
     case playbackState(PlaybackStatePayload)
@@ -108,9 +108,9 @@ public struct BridgeCommand: Codable, Sendable {
         self.type = type; self.payload = payload
     }
 
-    /// Serialise to a JS expression: `window.__airmuseBridge.receive(<json>)`
+    /// Serialise to a JS expression: `window.__mlogBridge.receive(<json>)`
     /// The JSON is encoded by JSONEncoder — no external data is interpolated.
-    public func toJavaScript(handlerName: String = "__airmuseBridge") throws -> String {
+    public func toJavaScript(handlerName: String = "__mlogBridge") throws -> String {
         let data = try JSONEncoder().encode(self)
         guard let json = String(data: data, encoding: .utf8) else {
             throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "UTF-8 encode failed"))

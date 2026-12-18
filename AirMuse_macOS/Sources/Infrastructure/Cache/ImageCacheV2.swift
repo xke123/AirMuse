@@ -31,7 +31,7 @@ public actor ImageCacheV2 {
         } else {
             let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSTemporaryDirectory())
-            self.diskDirectoryURL = caches.appendingPathComponent("AirMuse/ImageCacheV2", isDirectory: true)
+            self.diskDirectoryURL = caches.appendingPathComponent("M.log/ImageCacheV2", isDirectory: true)
         }
         try? FileManager.default.createDirectory(at: self.diskDirectoryURL, withIntermediateDirectories: true)
     }

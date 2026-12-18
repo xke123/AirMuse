@@ -66,7 +66,7 @@ open class LyricsModuleView: NSView {
         setupContent()
     }
 
-    private static let miniLyricsWidth1xKey = "AirMuse_MiniLyricsWidth1x"
+    private static let miniLyricsWidth1xKey = "MLog_MiniLyricsWidth1x"
 
     /// Custom logical width (at 1× scale) for Mini-Lyrics bar mode; full Lyrics panel stays fixed at `lyricsWindowWidth`.
     public var customMiniLyricsWidth1x: CGFloat = {

@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/Session/AppleMusicSessionModels.swift
-// AirMuse macOS – Apple Music Session Models & State Machine
+// M.log macOS – Apple Music Session Models & State Machine
 // Swift 6 strict concurrency
 
 import Foundation

@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/Session/AppleMusicSessionAdapter.swift
-// AirMuse macOS – Apple Music Session Adapter (Web vs MusicKit abstraction)
+// M.log macOS – Apple Music Session Adapter (Web vs MusicKit abstraction)
 // Swift 6 strict concurrency
 
 import Foundation

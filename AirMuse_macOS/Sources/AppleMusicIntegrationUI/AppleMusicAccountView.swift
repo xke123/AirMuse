@@ -1,5 +1,5 @@
 // Sources/UI/Auth/AppleMusicAccountView.swift
-// AirMuse macOS – Native Liquid Glass Apple Music Account & Session View
+// M.log macOS – Native Liquid Glass Apple Music Account & Session View
 // Swift 6 strict concurrency – @MainActor
 
 import AppKit
@@ -46,7 +46,7 @@ open class AppleMusicAccountView: GlassSurface {
 
     // Notice Box
     private let noticeBox = NSView()
-    private let noticeLabel = NSTextField(wrappingLabelWithString: "🔒 官方安全承诺: 登录过程直接在 Apple 官方页面执行，AirMuse 不采集、不中继、不存储您的密码与双重验证码。退出登录时将立即清除所有本地凭据与会话 Cookie。")
+    private let noticeLabel = NSTextField(wrappingLabelWithString: "🔒 官方安全承诺: 登录过程直接在 Apple 官方页面执行，乐志不采集、不中继、不存储您的密码与双重验证码。退出登录时将立即清除所有本地凭据与会话 Cookie。")
 
     // Buttons Container
     private let buttonStack = NSStackView()

@@ -13,7 +13,7 @@ import Infrastructure
 
 // MARK: - AppLifecycleCoordinator
 
-/// Centralized Core V2 application lifecycle orchestrator for AirMuse macOS.
+/// Centralized Core V2 application lifecycle orchestrator for M.log macOS.
 /// - Stage 0 (0ms): Builds UI controllers from CompositionRoot and presents the interactive stage immediately
 ///   without blocking on network, full cache reads, WebKit readiness, or a forced 2-second splash delay.
 /// - Stage 1 (Parallel Warmup): Off-MainActor skin pre-decoding, SessionCoordinator restore + WebRuntime attach,
@@ -59,7 +59,7 @@ public final class AppLifecycleCoordinator {
         AppLogger.shared.log(
             category: .lifecycle,
             level: .info,
-            message: "[启动计时 +0ms] AirMuse Core V2 启动中（渐进式无阻塞调度）...",
+            message: "[启动计时 +0ms] M.log Core V2 启动中（渐进式无阻塞调度）...",
             details: "Bundle: \(Bundle.main.bundlePath)"
         )
 
@@ -172,7 +172,7 @@ public final class AppLifecycleCoordinator {
             await cacheStore.close()
             await lyricsRepo.close()
         }
-        AppLogger.shared.log(category: .lifecycle, level: .info, message: "AirMuse macOS Core V2 生命周期已收口退出")
+        AppLogger.shared.log(category: .lifecycle, level: .info, message: "M.log macOS Core V2 生命周期已收口退出")
     }
 
     // MARK: - Private Setup
@@ -217,7 +217,7 @@ public final class AppLifecycleCoordinator {
                     }
                     if snap.sessionState == .authenticated {
                         await self.coordinator.restoreSnapshotIfNeeded(providerID: ctx.providerID, accountID: ctx.accountID)
-                        try? await self.root.engineRouter.prepare(sessionContext: ctx, deadlineSeconds: 12.0)
+                        try? await self.root.engineRouter.prepare(sessionContext: ctx, deadlineSeconds: 30.0)
                     }
                 } else {
                     await AppleMusicAmpClient.shared.setUserToken(nil)

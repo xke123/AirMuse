@@ -1,5 +1,5 @@
 // Sources/UI/Auth/AppleMusicAuthWindowController.swift
-// AirMuse macOS – Native Liquid Glass Apple Music Auth Window Controller
+// M.log macOS – Native Liquid Glass Apple Music Auth Window Controller
 // Swift 6 strict concurrency – @MainActor
 
 import AppKit

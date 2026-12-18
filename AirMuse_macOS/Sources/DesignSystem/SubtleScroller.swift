@@ -31,7 +31,7 @@ public final class SubtleOverlayScroller: NSScroller {
 }
 
 public extension NSScrollView {
-    /// Applies AirMuse's unified 6pt subtle overlay scrollbar styling.
+    /// Applies M.log's unified 6pt subtle overlay scrollbar styling.
     @MainActor
     func applySubtleOverlayScrollbar() {
         scrollerStyle = .overlay

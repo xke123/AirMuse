@@ -1,5 +1,5 @@
 // Sources/Infrastructure/SecureKeyValueStore.swift
-// AirMuse macOS – Protocol for secure persistent storage
+// M.log macOS – Protocol for secure persistent storage
 
 import Foundation
 

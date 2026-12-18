@@ -846,7 +846,7 @@ open class PlayerView: GlassSurface {
 
     // Right Column Upper (Idle): Track info
     private let idleContainer = NSView()
-    private let titleLabel = NSTextField(labelWithString: "AirMuse Ready")
+    private let titleLabel = NSTextField(labelWithString: "乐志")
     private let artistLabel = NSTextField(labelWithString: "Waiting for playback…")
 
     // Hover control views (M03)
@@ -1063,7 +1063,7 @@ open class PlayerView: GlassSurface {
         topMostButton.toolTip = "总在最前"
         topMostButton.onClick = { [weak self] in self?.onToggleTopMost?() }
         quitButton.enableDarkHalo = false
-        quitButton.toolTip = "退出 AirMuse"
+        quitButton.toolTip = "退出乐志"
         quitButton.onClick = { [weak self] in
             if let onQuit = self?.onQuit { onQuit() } else { NSApp.terminate(nil) }
         }
@@ -2029,7 +2029,7 @@ open class PlayerView: GlassSurface {
             }
         } else {
             titleLabel.attributedStringValue = PixelFontRenderer.makeHaloAttributedString(
-                "AirMuse Ready", font: titleFont, color: OriginalDesignTokens.Colors.titleSilver, alignment: .center
+                "乐志", font: titleFont, color: OriginalDesignTokens.Colors.titleSilver, alignment: .center
             )
             artistLabel.attributedStringValue = PixelFontRenderer.makeHaloAttributedString(
                 state.sourceName, font: subFont, color: OriginalDesignTokens.Colors.subSilver, alignment: .center

@@ -39,7 +39,7 @@ public struct AppEnvironmentInfo: Sendable, Codable, Equatable {
         let env = ProcessInfo.processInfo.environment
         let appVersion = (info["CFBundleShortVersionString"] as? String).nonEmptyOrUnknown
         let buildNumber = (info["CFBundleVersion"] as? String).nonEmptyOrUnknown
-        let commit = (info["AirMuseGitCommit"] as? String ?? env["AIRMUSE_GIT_COMMIT"]).nonEmptyOrUnknown
+        let commit = (info["MLogGitCommit"] as? String ?? env["MLOG_GIT_COMMIT"] ?? info["AirMuseGitCommit"] as? String ?? env["AIRMUSE_GIT_COMMIT"]).nonEmptyOrUnknown
         let sdk = (info["DTSDKName"] as? String).nonEmptyOrUnknown
         let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
         let processName = ProcessInfo.processInfo.processName

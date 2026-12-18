@@ -1,5 +1,5 @@
 // Sources/Infrastructure/SQLiteStore.swift
-// AirMuse macOS – SQLite3 wrapper for lyrics cache, play history and settings
+// M.log macOS – SQLite3 wrapper for lyrics cache, play history and settings
 // All DB access runs on a dedicated SerialExecutor (background thread).
 
 import Foundation

@@ -1,5 +1,5 @@
 // Sources/Infrastructure/WebKit/WebViewManager.swift
-// AirMuse macOS – Centralised WKWebView lifecycle manager
+// M.log macOS – Centralised WKWebView lifecycle manager
 // Swift 6 strict concurrency – @MainActor throughout
 
 import Foundation
@@ -47,7 +47,7 @@ public final class WebViewManager: NSObject {
     private var webViews: [String: WKWebView] = [:]
     /// Keys whose WebViews are currently producing active playback — these must not be torn down.
     private var activePlaybackKeys: Set<String> = []
-    private let bridgeHandlerName = "airmuseBridge"
+    private let bridgeHandlerName = "mlogBridge"
 
     public weak var delegate: (any WebViewBridgeDelegate)?
 
@@ -101,7 +101,7 @@ public final class WebViewManager: NSObject {
 
     public func send(command: BridgeCommand, to key: String) {
         guard let wv = webViews[key] else { return }
-        guard let js = try? command.toJavaScript(handlerName: "window.airmuseBridge") else { return }
+        guard let js = try? command.toJavaScript(handlerName: "window.mlogBridge") else { return }
         wv.evaluateJavaScript(js, completionHandler: nil)
     }
 

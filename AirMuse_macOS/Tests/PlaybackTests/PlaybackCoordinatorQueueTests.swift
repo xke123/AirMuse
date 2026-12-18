@@ -8,11 +8,17 @@ private actor MockQueueEngine: PlaybackEngineProtocol {
     private(set) var executedCommands: [(EngineCommand, PlaybackOperationContext)] = []
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     var shouldFailNextPlayItem: Bool = false
+    var simulateUnavailableUntilPrepared: Bool = false
+    private(set) var prepareCallCount: Int = 0
 
     var engineInstanceID: UUID { currentEngineInstanceID }
 
     func setShouldFailNextPlayItem(_ fail: Bool) {
         shouldFailNextPlayItem = fail
+    }
+
+    func setSimulateUnavailableUntilPrepared(_ value: Bool) {
+        simulateUnavailableUntilPrepared = value
     }
 
     func events() async -> AsyncStream<EngineEvent> {
@@ -35,13 +41,24 @@ private actor MockQueueEngine: PlaybackEngineProtocol {
         }
     }
 
-    func prepare(sessionContext: SessionContext, deadlineSeconds: TimeInterval) async throws {}
+    func prepare(sessionContext: SessionContext, deadlineSeconds: TimeInterval) async throws {
+        prepareCallCount += 1
+        if simulateUnavailableUntilPrepared {
+            simulateUnavailableUntilPrepared = false
+            currentEngineInstanceID = UUID()
+        }
+    }
 
     func execute(_ command: EngineCommand, context: PlaybackOperationContext) async throws {
         executedCommands.append((command, context))
-        if case .playItem = command, shouldFailNextPlayItem {
-            shouldFailNextPlayItem = false
-            throw NSError(domain: "MockEngine", code: -1, userInfo: [NSLocalizedDescriptionKey: "Simulated playItem failure"])
+        if case .playItem = command {
+            if simulateUnavailableUntilPrepared {
+                throw CoreError.engineUnavailable("没有活动的播放引擎")
+            }
+            if shouldFailNextPlayItem {
+                shouldFailNextPlayItem = false
+                throw NSError(domain: "MockEngine", code: -1, userInfo: [NSLocalizedDescriptionKey: "Simulated playItem failure"])
+            }
         }
     }
 
@@ -280,6 +297,35 @@ struct PlaybackCoordinatorQueueTests {
         try await coord.removeEntries(ids: [e2.id])
         let total = await counterTask.value
         #expect(total == 2)
+    }
+
+    @Test("On-demand prepare recovers when initial engine is unavailable during play")
+    func playItemRecoversFromEngineUnavailableViaPrepare() async throws {
+        let store = PlaybackStore()
+        let engine = MockQueueEngine()
+        await engine.setSimulateUnavailableUntilPrepared(true)
+        let coord = PlaybackCoordinatorV2(store: store, engine: engine)
+        let session = makeSession()
+        await coord.start(session: session)
+
+        let e1 = makeEntry("R1")
+        try await coord.playEntries([e1], startIndex: 0)
+        try await Task.sleep(for: .milliseconds(40))
+
+        #expect(await engine.prepareCallCount == 1)
+        let cmds = await engine.executedCommands
+        let playItemCmds = cmds.filter {
+            if case .playItem(let id, _, _) = $0.0, id == "R1" { return true }
+            return false
+        }
+        #expect(playItemCmds.count == 2)
+        let currentEngineID = await engine.engineInstanceID
+        #expect(playItemCmds.last?.1.engineInstanceID == currentEngineID)
+
+        let state = await store.state
+        if case .failed = state.status {
+            Issue.record("Expected playback not to remain failed after on-demand prepare recovery")
+        }
     }
 }
 

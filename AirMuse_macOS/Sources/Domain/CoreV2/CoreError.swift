@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - CoreError
 
-/// Unified, typed domain error hierarchy for AirMuse Core V2.
+/// Unified, typed domain error hierarchy for M.log Core V2.
 /// Replaces ad-hoc string errors and prevents conflating offline, 403 forbidden,
 /// client credential failure, and user credential expiration.
 public enum CoreError: Error, Sendable, Equatable, LocalizedError {

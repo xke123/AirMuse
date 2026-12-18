@@ -161,7 +161,7 @@ public enum TransitionCategory: Sendable, Equatable {
 public final class MotionAccessibility {
 
     public static let shared = MotionAccessibility()
-    public static let preferencesDidChangeNotification = Notification.Name("AirMuseMotionAccessibilityDidChange")
+    public static let preferencesDidChangeNotification = Notification.Name("MLogMotionAccessibilityDidChange")
 
     /// Optional overrides for deterministic automated testing (nil = read system NSWorkspace).
     public var reduceMotionOverride: Bool? {
@@ -357,7 +357,7 @@ public final class MotionDisplayDriver: NSObject {
 
 // MARK: - MotionCoordinator
 
-/// Authoritative MainActor transition scheduler for AirMuse Motion V2.
+/// Authoritative MainActor transition scheduler for M.log Motion V2.
 /// Guarantees latest-intent-wins conflict domains, generation-isolated completions,
 /// presentation-aware retargeting, zero persistent fillMode hacks, and live accessibility compliance.
 @MainActor
@@ -377,7 +377,7 @@ public final class MotionCoordinator {
 
     private var generations: [TransitionKey: UInt64] = [:]
     private var activeTransitions: [TransitionKey: ActiveTransition] = [:]
-    private let signposter = OSSignposter(subsystem: "com.airmuse.macos", category: "MotionV2")
+    private let signposter = OSSignposter(subsystem: "com.mlog.macos", category: "MotionV2")
 
     public var isReduceMotionEnabled: Bool {
         accessibility.isReduceMotionEnabled

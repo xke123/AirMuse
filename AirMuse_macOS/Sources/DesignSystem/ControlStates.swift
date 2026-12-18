@@ -38,7 +38,7 @@ public enum ControlState: Int, Sendable, Equatable, Hashable {
 // MARK: - RenderMode
 
 /// User-selectable visual rendering mode.
-public enum AirMuseRenderMode: String, Sendable, CaseIterable, Codable {
+public enum MLogRenderMode: String, Sendable, CaseIterable, Codable {
     /// Strict 1:1 restoration of the original AIRPLAY-zion crystal glass UI.
     case original
     /// Original AIRPLAY identity with macOS 26+ local Liquid Glass enhancements.

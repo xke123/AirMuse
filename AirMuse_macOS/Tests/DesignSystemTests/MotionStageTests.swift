@@ -77,7 +77,7 @@ struct MotionStageTests {
             MotionCoordinator.shared.displayDriver.stopAll()
         }
 
-        for mode in [AirMuseRenderMode.original, AirMuseRenderMode.enhanced] {
+        for mode in [MLogRenderMode.original, MLogRenderMode.enhanced] {
             MotionAccessibility.shared.reduceMotionOverride = false
             GlassInteractionCoordinator.shared.renderMode = mode
 

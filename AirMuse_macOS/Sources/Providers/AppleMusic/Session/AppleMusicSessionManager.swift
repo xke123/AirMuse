@@ -1,5 +1,5 @@
 // Sources/Providers/AppleMusic/Session/AppleMusicSessionManager.swift
-// AirMuse macOS – Dedicated Apple Music Session & Lifecycle Manager
+// M.log macOS – Dedicated Apple Music Session & Lifecycle Manager
 // Swift 6 strict concurrency – @MainActor throughout WebKit operations
 
 import Foundation
@@ -13,7 +13,7 @@ import Infrastructure
 public final class AppleMusicSessionManager: NSObject {
 
     public static let shared = AppleMusicSessionManager()
-    public static let sessionStateDidChangeNotification = Notification.Name("com.airmuse.sessionStateDidChange")
+    public static let sessionStateDidChangeNotification = Notification.Name("com.mlog.sessionStateDidChange")
 
     // MARK: - State
 
@@ -64,8 +64,8 @@ public final class AppleMusicSessionManager: NSObject {
     private var isVerifyingToken: Bool = false
     private var inFlightVerifyTask: Task<Void, Never>?
 
-    private static let userDefaultsTokenKey = "com.airmuse.apple_music.user_token"
-    private static let userDefaultsStorefrontKey = "com.airmuse.apple_music.storefront"
+    private static let userDefaultsTokenKey = "com.mlog.apple_music.user_token"
+    private static let userDefaultsStorefrontKey = "com.mlog.apple_music.storefront"
     private static let keychainTokenKey = "media_user_token"
     private static let keychainStorefrontKey = "storefront_id"
     private static let keychainDevTokenKey = "developer_token"
@@ -251,7 +251,7 @@ public final class AppleMusicSessionManager: NSObject {
     // MARK: - Web Login Flow
 
     /// Creates or returns the official Apple Music WKWebView for user sign-in.
-    /// Strictly uses Apple's official web page; credentials are never intercepted or captured by AirMuse.
+    /// Strictly uses Apple's official web page; credentials are never intercepted or captured by M.log.
     public func createLoginWebView() -> WKWebView {
         if let existing = loginWebView {
             return existing

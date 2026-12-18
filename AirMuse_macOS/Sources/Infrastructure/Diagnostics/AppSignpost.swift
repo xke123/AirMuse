@@ -15,7 +15,7 @@ public final class AppSignpost: Sendable {
 
     private let signposter: OSSignposter
 
-    public init(subsystem: String = "com.airmuse.macos", category: String = "CoreV2") {
+    public init(subsystem: String = "com.mlog.macos", category: String = "CoreV2") {
         let log = OSLog(subsystem: subsystem, category: category)
         self.signposter = OSSignposter(logHandle: log)
     }
