@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 
 /// Root application delegate for AirMuse macOS.
 /// Delegates startup, 2-second logo splash, parallel background warm-up, and shutdown to `AppLifecycleCoordinator`.
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        configureApplicationIcon()
         setupStatusItem()
 
         let coordinator = AppLifecycleCoordinator()
@@ -29,12 +31,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private func configureApplicationIcon() {
+        if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let appIcon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = appIcon
+        }
+    }
+
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let icon = NSImage(systemSymbolName: "music.note", accessibilityDescription: "AirMuse")
-            icon?.isTemplate = true
-            button.image = icon
+            button.image = BrandLogoRenderer.makeMenuBarTemplateImage()
             button.toolTip = "AirMuse"
         }
 

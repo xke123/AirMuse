@@ -1,45 +1,50 @@
-# AirMuse Icon & Logo Generator
+# Music.Log & LOML（吾生志）Logo Assets
 
-This directory contains the logo generation script and output assets for **AirMuse**.
-
-The logo concept: **4 eighth notes (八分音符) with their bottom noteheads ("豆子") clustered together at the center base, and their tails/flags ("尾巴") fanning out across 120°**, featuring the AirMuse Aurora gradient aesthetic.
+This directory contains the vector/raster logo assets and reproducible generator script for **Music.Log** (root) and its parent software brand **LOML（log of my life / 吾生志）** (`loml/`).
 
 ---
 
-## Visual Concept & Geometry
+## 3-Element Conserved Morph Concept
 
-- **豆子集中 (Noteheads Clustered)**: 4 个八分音符的符头紧密聚集在底部中心（如花托/声学核心节点），各个音符之间有清晰细腻的边线与色阶渐变区分。
-- **尾巴散成 120 度 (Tails Fanning 120°)**: 4 支符干与符尾分别沿 **-60°、-20°、+20°、+60°** 向上方和两侧展开，形成总跨度为 **120°** 的对称羽翼/声波放射扇形。
-- **极光流光色系 (Aurora Gradient)**: 左侧青蓝（Cyan）→ 薄荷绿（Mint）→ 皇家紫（Royal Purple）→ 霓虹品红（Hot Magenta），与 AirMuse 的极光玻璃设计语言保持一致。
+Both logos share **the exact same 3 geometric elements** (`barA`, `barB`, `centerCore`) with zero added or removed shapes so **LOML** directly morphs into **Music.Log**'s dual Liquid Glass bar language:
 
----
-
-## Generated Files
-
-- **`app_icon.svg` / `app_icon.png`**: 1024×1024 macOS squircle app icon (with glass border and atmospheric glow).
-- **`logo_transparent.svg` / `logo_transparent.png`**: 1024×1024 transparent background logo.
-- **`logo_glyph.svg`**: Flat vector monochrome glyph (suitable for toolbars, menu bar icons, or printing).
-- **`AirMuse.icns`**: macOS system icon bundle (contains 16×16 through 1024×1024 @2x resolutions, ready for Xcode).
-- **`AppIcon.iconset/`**: Standard Apple iconset folder.
+| Element | LOML（吾生志） `loml/` | Music.Log（双玻璃条形态） `./` |
+| --- | --- | --- |
+| `barA` | Left vertical capsule arm (`L`) | Top horizontal Liquid Glass bar |
+| `barB` | Right vertical capsule arm (`L`) | Bottom horizontal Liquid Glass bar |
+| `centerCore` | Solid 45° rotated square diamond (`O`, forming `M` with arms) | Central rounded play triangle `▶` |
 
 ---
 
-## How to Run / Customize
+## Directory Layout & Generated Files
+
+### Music.Log (Primary App Icon — `icon/`)
+- `app_icon.svg` / `app_icon.png`: `1024×1024` RGBA macOS squircle app icon (Obsidian-Slate backdrop + Aurora glow + Liquid Glass bars & play triangle).
+- `logo_transparent.svg` / `logo_transparent.png`: `1024×1024` RGBA transparent-background Liquid Glass mark.
+- `logo_glyph.svg`: Flat monochrome vector glyph (`fill="currentColor"`, `1024×1024` viewBox).
+- `MusicLog.icns`: macOS system icon bundle (`16×16` through `512×512@2x`).
+- `AppIcon.iconset/`: Standard Apple iconset folder (10 PNGs).
+- `MusicLog_Transparent.icns`: Transparent (no rounded-rectangle backdrop) macOS system icon bundle (`16×16` through `512×512@2x`).
+- `AppIcon_Transparent.iconset/`: Transparent Apple iconset folder (10 PNGs).
+
+### LOML（吾生志） (`icon/loml/`)
+- `loml/app_icon.svg` / `loml/app_icon.png`: `1024×1024` RGBA Liquid Glass macOS squircle icon.
+- `loml/logo_transparent.svg` / `loml/logo_transparent.png`: `1024×1024` RGBA transparent-background Liquid Glass mark.
+- `loml/logo_glyph.svg`: Flat monochrome vector glyph (`fill="currentColor"`, `1024×1024` viewBox).
+- `loml/LOML.icns`: macOS system icon bundle (`16×16` through `512×512@2x`).
+- `loml/AppIcon.iconset/`: Standard Apple iconset folder (10 PNGs).
+- `loml/LOML_Transparent.icns`: Transparent (no rounded-rectangle backdrop) macOS system icon bundle (`16×16` through `512×512@2x`).
+- `loml/AppIcon_Transparent.iconset/`: Transparent Apple iconset folder (10 PNGs).
+
+---
+
+## How to Regenerate
 
 ```bash
-# 1. Default generation (豆子集中, 尾巴散成120度, 极光渐变)
+# Default: Music.Log (play triangle core) + LOML (45° diamond core)
 python3 generate_logo.py
 
-# 2. 调节发散角度 (例如改为 100 度或 140 度)
-python3 generate_logo.py --span 100
-
-# 3. 调节豆子聚拢紧密程度 (默认 16，0 为完全重合)
-python3 generate_logo.py --cluster-radius 0
-
-# 4. 切换配色主题 (aurora | neon_cyan | apple_music | gold | monochrome)
-python3 generate_logo.py --theme neon_cyan
-python3 generate_logo.py --theme apple_music
-
-# 5. 传统非镜像符尾 (保持全部向右的传统乐理符尾)
-python3 generate_logo.py --standard-flags
+# Optional alternative Music.Log center core (disc | diamond)
+python3 generate_logo.py --core disc
+python3 generate_logo.py --core diamond
 ```

@@ -10,6 +10,10 @@ public enum MotionTokens {
     public enum Duration {
         /// M01: Window startup glass-bar scroll-unroll intro
         public static let scrollIntro: TimeInterval = 0.38
+        /// M01: Startup LOML -> Music.Log -> Main panel intro (reveal controls showcase then idle)
+        public static let launchIntroReveal: TimeInterval = 1.35
+        /// M01: Startup LOML -> Music.Log -> Main panel intro (direct crossfade to idle)
+        public static let launchIntroDirect: TimeInterval = 1.05
         /// M01: Main window glass-bar scroll collapse
         public static let scrollCollapse: TimeInterval = 0.30
         /// M02: Double-click Normal/Mini continuous crystal morph (0–320ms)

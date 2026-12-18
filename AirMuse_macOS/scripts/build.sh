@@ -86,6 +86,16 @@ for bundle in "$BIN_DIR"/*.bundle; do
   fi
 done
 
+# Copy Music.Log transparent app icon bundle
+REPO_ROOT="$(dirname "$PKG_DIR")"
+ICON_ICNS="$REPO_ROOT/icon/MusicLog_Transparent.icns"
+if [[ ! -f "$ICON_ICNS" ]]; then
+  echo "❌ App icon not found at $ICON_ICNS"
+  exit 1
+fi
+cp "$ICON_ICNS" "$RESOURCES_DIR/AppIcon.icns"
+echo "🎨 Bundled app icon: $(basename "$ICON_ICNS") -> AppIcon.icns"
+
 # ── Write Info.plist ──────────────────────────────────────────────────────────
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -101,6 +111,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <string>${APP_NAME}</string>
   <key>CFBundleDisplayName</key>
   <string>AirMuse</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleVersion</key>
   <string>1</string>
   <key>CFBundleShortVersionString</key>

@@ -354,8 +354,10 @@ struct MotionStageTests {
     @Test("Glass-bar launch choreography: Main opens two bars -> scroll unroll, then Lyrics & Library emerge in 2 phases")
     func testChoreographedLaunchSequenceAndMainCollapse() {
         let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        let savedIntro = GlassInteractionCoordinator.shared.launchIntroStyle
         defer {
             MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.launchIntroStyle = savedIntro
             MotionCoordinator.shared.displayDriver.stopAll()
         }
         MotionAccessibility.shared.reduceMotionOverride = false
@@ -363,14 +365,14 @@ struct MotionStageTests {
         let (stage, playerCtrl, lyricsView, libCtrl, _) = makeStage()
         stage.playLaunchIntroIfNeeded()
 
-        // Stage 1 active: Main player unrolling, Lyrics & Library waiting hidden behind Main
+        // Stage 1 active: Main player morphing LOML -> Music.Log -> Main bars, Lyrics & Library waiting hidden behind Main
         #expect(playerCtrl.playerView.isScrollIntroActive == true)
         #expect(playerCtrl.playerView.isScrollPresentationActive == true)
         #expect(lyricsView.isHidden == true)
         #expect(libCtrl.moduleView.isHidden == true)
 
-        // Advance past Stage 1 (Main completes at ~0.38s) -> triggers Stage 2 dock emerge
-        for _ in 0..<22 {
+        // Advance past Stage 1 (Main morph launch intro completes by 1.35s) -> triggers Stage 2 dock emerge
+        for _ in 0..<80 {
             MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
         }
         #expect(playerCtrl.playerView.isScrollIntroActive == false)
@@ -715,6 +717,70 @@ struct MotionStageTests {
             let combined = playerCtrl.playerView.alphaValue + playerCtrl.miniPlayerView.alphaValue
             #expect(combined >= 0.70, "Combined alpha dipped to \(combined) at fraction \(f)")
         }
+    }
+
+    @Test("LaunchLogoMorph: both revealControlsThenIdle and directCrossfadeToIdle variants & cancel cleanup")
+    func testLaunchLogoMorphBothVariantsAndCancel() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        let savedIntro = GlassInteractionCoordinator.shared.launchIntroStyle
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            GlassInteractionCoordinator.shared.launchIntroStyle = savedIntro
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+
+        let player = PlayerView(frame: NSRect(x: 0, y: 0, width: 396, height: 127))
+        player.layoutSubtreeIfNeeded()
+
+        // Variant 1: revealControlsThenIdle briefly showcases controls in Stage 4 (~1.08s .. 1.35s) then settles to idle
+        GlassInteractionCoordinator.shared.launchIntroStyle = .revealControlsThenIdle
+        var revealCommitted = false
+        player.playScrollIntro { committed in
+            revealCommitted = committed
+        }
+        #expect(player.isScrollIntroActive == true)
+
+        // Advance into Stage 4 showcase (~1.12s = 56 * 0.02s, p ≈ 0.83)
+        for _ in 0..<56 {
+            MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+        }
+        #expect(player.isScrollIntroActive == true)
+        // Complete full 1.35s duration
+        for _ in 0..<20 {
+            MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+        }
+        #expect(revealCommitted == true)
+        #expect(player.isScrollIntroActive == false)
+        #expect(player.isScrollPresentationActive == false)
+        #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
+
+        // Variant 2: directCrossfadeToIdle finishes by 1.05s with zero active drivers
+        GlassInteractionCoordinator.shared.launchIntroStyle = .directCrossfadeToIdle
+        var directCommitted = false
+        player.playScrollIntro { committed in
+            directCommitted = committed
+        }
+        #expect(player.isScrollIntroActive == true)
+        for _ in 0..<60 {
+            MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+        }
+        #expect(directCommitted == true)
+        #expect(player.isScrollIntroActive == false)
+        #expect(player.isScrollPresentationActive == false)
+        #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
+
+        // Mid-flight cancel cleans up cleanly
+        var cancelResult: Bool?
+        player.playScrollIntro { committed in
+            cancelResult = committed
+        }
+        MotionCoordinator.shared.displayDriver.stepManually(dt: 0.08)
+        player.cancelScrollIntro()
+        #expect(cancelResult == false)
+        #expect(player.isScrollIntroActive == false)
+        #expect(player.isScrollPresentationActive == false)
+        #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
     }
 }
 }

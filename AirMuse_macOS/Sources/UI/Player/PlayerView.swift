@@ -861,6 +861,7 @@ open class PlayerView: GlassSurface {
     private let ejectButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
 
     // Window buttons (Top Glass Bar)
+    private let launchIntroButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let uiScaleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let motionSpeedButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let glassStyleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
@@ -904,7 +905,8 @@ open class PlayerView: GlassSurface {
     private var topBoundaryTriggered: Bool = false
     private var botBoundaryTriggered: Bool = false
 
-    // M01 Non-blocking startup scroll-unroll state
+    // M01 Non-blocking startup morph & scroll-unroll state
+    private let launchLogoMorphOverlay = LaunchLogoMorphOverlayView(frame: .zero)
     private let playerMotionID = "PlayerView-\(UUID().uuidString)"
     private var introDriverSubID: UUID?
     private var introTicket: MotionTicket?
@@ -1025,6 +1027,12 @@ open class PlayerView: GlassSurface {
         addSubview(volumeHUDView)
 
         // Top glass bar buttons
+        launchIntroButton.enableDarkHalo = false
+        launchIntroButton.onClick = { [weak self] in
+            self?.presentLaunchIntroPopover()
+        }
+        controlsContainer.addSubview(launchIntroButton)
+
         uiScaleButton.enableDarkHalo = false
         uiScaleButton.onClick = { [weak self] in
             self?.presentScalePopover()
@@ -1123,6 +1131,9 @@ open class PlayerView: GlassSurface {
         addSubview(currentTimeView)
         addSubview(durationTimeView)
 
+        launchLogoMorphOverlay.isHidden = true
+        addSubview(launchLogoMorphOverlay)
+
         reloadSprites()
         NotificationCenter.default.addObserver(
             self,
@@ -1143,6 +1154,52 @@ open class PlayerView: GlassSurface {
         volumeHUDView.refreshMode()
         needsLayout = true
         refreshGlassSurface(animateFocus: false)
+    }
+
+    private func presentLaunchIntroPopover() {
+        let coord = GlassInteractionCoordinator.shared
+        guard let win = window else {
+            let next: LaunchIntroStyle = coord.launchIntroStyle == .revealControlsThenIdle
+                ? .directCrossfadeToIdle
+                : .revealControlsThenIdle
+            coord.launchIntroStyle = next
+            reloadSprites()
+            playScrollIntro()
+            return
+        }
+        let items: [GlassPopoverMenuItem] = [
+            GlassPopoverMenuItem(
+                id: "intro_reveal",
+                title: "启动动画：版本一（播放键亮相后切回歌名）",
+                isSelected: coord.launchIntroStyle == .revealControlsThenIdle,
+                action: { [weak self] in
+                    coord.launchIntroStyle = .revealControlsThenIdle
+                    self?.reloadSprites()
+                    self?.playScrollIntro()
+                }
+            ),
+            GlassPopoverMenuItem(
+                id: "intro_direct",
+                title: "启动动画：版本二（直出交接）",
+                isSelected: coord.launchIntroStyle == .directCrossfadeToIdle,
+                action: { [weak self] in
+                    coord.launchIntroStyle = .directCrossfadeToIdle
+                    self?.reloadSprites()
+                    self?.playScrollIntro()
+                }
+            ),
+            GlassPopoverMenuItem(
+                id: "intro_replay",
+                title: "重播当前启动动画",
+                isSelected: false,
+                action: { [weak self] in
+                    self?.playScrollIntro()
+                }
+            )
+        ]
+        let rectInWin = launchIntroButton.convert(launchIntroButton.bounds, to: nil)
+        let screenRect = win.convertToScreen(rectInWin)
+        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
     }
 
     private func presentScalePopover() {
@@ -1251,6 +1308,12 @@ open class PlayerView: GlassSurface {
         playPauseButton.setSymbol(name: isPlayingState ? "pause.fill" : "play.fill", pointSize: 16.5 * s, weight: .bold)
         nextButton.setSymbol(name: "forward.fill", pointSize: 13.5 * s, weight: .bold)
         applyFavoriteButtonSymbol(scale: s)
+
+        let introLabel = GlassInteractionCoordinator.shared.launchIntroStyle == .revealControlsThenIdle
+            ? "启动动画：播放键亮相后切回歌名"
+            : "启动动画：直出交接"
+        launchIntroButton.setSymbol(name: "wand.and.sparkles", pointSize: 9.0 * s, weight: .medium)
+        launchIntroButton.toolTip = introLabel
 
         let scaleText = String(format: "%.1f×", s)
         uiScaleButton.setSymbol(name: "aspectratio", pointSize: 9.0 * s, weight: .medium)
@@ -1377,14 +1440,14 @@ open class PlayerView: GlassSurface {
 
     // MARK: - M01 Glass-Bar Scroll Open & Reverse Collapse
 
-    /// Opens the Main Player using two glass bars appearing together at center,
-    /// then unrolling like a scroll to reveal the dark middle UI.
+    /// Opens the Main Player via the 3-element conserved logo morph:
+    /// LOML -> Music.Log -> Main Player dual glass bars + Play button.
     public func playScrollIntro(completion: (@MainActor (Bool) -> Void)? = nil) {
-        runScrollBarsTransition(
-            isCollapsing: false,
-            duration: MotionTokens.Duration.scrollIntro,
-            completion: completion
-        )
+        let style = GlassInteractionCoordinator.shared.launchIntroStyle
+        let duration = style == .revealControlsThenIdle
+            ? MotionTokens.Duration.launchIntroReveal
+            : MotionTokens.Duration.launchIntroDirect
+        runLaunchLogoMorphIntro(style: style, duration: duration, completion: completion)
     }
 
     /// Reverses the Main Player scroll-unroll: top & bottom glass bars glide back together
@@ -1395,6 +1458,99 @@ open class PlayerView: GlassSurface {
             duration: MotionTokens.Duration.scrollCollapse,
             completion: completion
         )
+    }
+
+    private func runLaunchLogoMorphIntro(
+        style: LaunchIntroStyle,
+        duration: TimeInterval,
+        completion: (@MainActor (Bool) -> Void)?
+    ) {
+        cancelScrollIntro()
+        guard !MotionCoordinator.shared.isReduceMotionEnabled else {
+            completion?(true)
+            return
+        }
+        layoutSubtreeIfNeeded()
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let h = bounds.height
+        let w = bounds.width
+        let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        guard w > 20, h > capH * 2.0 + 4.0 else {
+            completion?(true)
+            return
+        }
+
+        let key = TransitionKey(owner: playerMotionID, channel: "scrollIntro")
+        let ticket = MotionCoordinator.shared.beginTransition(for: key, category: .decorative) { [weak self] in
+            self?.teardownScrollIntroVisuals(committed: false)
+        }
+        introTicket = ticket
+        introCompletion = completion
+        isScrollIntroActive = true
+
+        launchLogoMorphOverlay.frame = bounds
+        launchLogoMorphOverlay.isHidden = false
+        applyLaunchMorphProgress(0.0, style: style)
+
+        var elapsed: TimeInterval = 0
+        introDriverSubID = MotionCoordinator.shared.displayDriver.start { [weak self] dt, _ in
+            guard let self, MotionCoordinator.shared.isCurrent(ticket) else {
+                return false
+            }
+            elapsed += dt
+            let raw = min(1.0, elapsed / max(0.01, duration))
+            self.applyLaunchMorphProgress(CGFloat(raw), style: style)
+            if raw >= 1.0 {
+                if MotionCoordinator.shared.complete(ticket) {
+                    self.teardownScrollIntroVisuals(committed: true, keepCollapsedHidden: false)
+                }
+                return false
+            }
+            return true
+        }
+    }
+
+    private func applyLaunchMorphProgress(_ raw: CGFloat, style: LaunchIntroStyle) {
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        let w = bounds.width
+        let h = bounds.height
+        let topBarRect = NSRect(x: 0, y: h - capH, width: w, height: capH)
+        let bottomBarRect = NSRect(x: 0, y: 0, width: w, height: capH)
+        let playButtonRect = convert(playPauseButton.frame, from: playbackButtonsHost)
+
+        launchLogoMorphOverlay.frame = bounds
+        let metrics = launchLogoMorphOverlay.update(
+            progress: raw,
+            style: style,
+            bounds: bounds,
+            topBarRect: topBarRect,
+            bottomBarRect: bottomBarRect,
+            playButtonRect: playButtonRect,
+            scale: s
+        )
+
+        applyScrollPresentation(
+            topBarFrame: metrics.topBarFrame,
+            bottomBarFrame: metrics.bottomBarFrame,
+            barAlpha: metrics.realBarAlpha,
+            outerClipRect: metrics.outerClipRect
+        )
+
+        artworkContainer.alphaValue = metrics.bodyContentAlpha
+        progressView.alphaValue = metrics.bodyContentAlpha
+        streamLoadingView.alphaValue = metrics.bodyContentAlpha
+        currentTimeView.alphaValue = metrics.bodyContentAlpha
+        durationTimeView.alphaValue = metrics.bodyContentAlpha
+
+        let hoveringOrFocused = isHoveringPanel || isKeyboardControlsActive
+        if hoveringOrFocused {
+            idleContainer.alphaValue = 0.0
+            controlsContainer.alphaValue = max(metrics.controlsShowcaseAlpha, metrics.bodyContentAlpha)
+        } else {
+            idleContainer.alphaValue = metrics.idleShowcaseAlpha
+            controlsContainer.alphaValue = metrics.controlsShowcaseAlpha
+        }
     }
 
     private func runScrollBarsTransition(
@@ -1507,6 +1663,8 @@ open class PlayerView: GlassSurface {
         }
         introTicket = nil
         isScrollIntroActive = false
+        launchLogoMorphOverlay.reset()
+        launchLogoMorphOverlay.isHidden = true
         let pending = introCompletion
         introCompletion = nil
 
@@ -1687,6 +1845,7 @@ open class PlayerView: GlassSurface {
 
         idleContainer.frame = bounds
         controlsContainer.frame = bounds
+        launchLogoMorphOverlay.frame = bounds
 
         func appKitY(topY: CGFloat, height: CGFloat) -> CGFloat {
             return h - topY - height
@@ -1741,6 +1900,7 @@ open class PlayerView: GlassSurface {
         glassStyleButton.frame = NSRect(x: minimizeButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         motionSpeedButton.frame = NSRect(x: glassStyleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         uiScaleButton.frame = NSRect(x: motionSpeedButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
+        launchIntroButton.frame = NSRect(x: uiScaleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
 
         // 4. Bottom glass bar panel & source buttons
         let botBarBtnY = (capH - wbSize) * 0.5
@@ -1760,7 +1920,7 @@ open class PlayerView: GlassSurface {
 
         if !isMiniStrip {
             topAuroraFogView.setPlume(
-                for: [uiScaleButton, motionSpeedButton, glassStyleButton, minimizeButton, miniModeButton, topMostButton, quitButton],
+                for: [launchIntroButton, uiScaleButton, motionSpeedButton, glassStyleButton, minimizeButton, miniModeButton, topMostButton, quitButton],
                 alignment: .right,
                 anchorSpread: 10.0 * s,
                 tailLength: 82.0 * s,

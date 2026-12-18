@@ -1,0 +1,96 @@
+import AppKit
+
+/// Renders crisp vector template brand icons for **Music.Log** without external bitmap dependencies.
+@MainActor
+public enum BrandLogoRenderer {
+
+    // Exact 1024x1024 Music.Log geometry from `icon/logo_glyph.svg`:
+    //   barA: (208, 196, 608, 104), rx=52
+    //   barB: (208, 724, 608, 104), rx=52
+    //   core: play_tri_pts(520, 512, 144), cornerRadius=32
+    private nonisolated static let cropOrigin: CGFloat = 140.0
+    private nonisolated static let cropSpan: CGFloat = 744.0
+
+    /// Builds a monochrome macOS menu bar template `NSImage` for the Music.Log 3-element mark.
+    public static func makeMenuBarTemplateImage(pointSize: CGFloat = 18.0) -> NSImage {
+        let size = NSSize(width: pointSize, height: pointSize)
+        let origin = cropOrigin
+        let span = cropSpan
+        let image = NSImage(size: size, flipped: true) { _ in
+            let scale = pointSize / span
+            func mapPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: (x - origin) * scale, y: (y - origin) * scale)
+            }
+            func mapRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+                NSRect(
+                    x: (x - origin) * scale,
+                    y: (y - origin) * scale,
+                    width: w * scale,
+                    height: h * scale
+                )
+            }
+
+            NSColor.black.setFill()
+
+            let rx = 52.0 * scale
+            let topBar = NSBezierPath(roundedRect: mapRect(208, 196, 608, 104), xRadius: rx, yRadius: rx)
+            topBar.fill()
+
+            let bottomBar = NSBezierPath(roundedRect: mapRect(208, 724, 608, 104), xRadius: rx, yRadius: rx)
+            bottomBar.fill()
+
+            let cx: CGFloat = 520.0
+            let cy: CGFloat = 512.0
+            let radius: CGFloat = 144.0
+            let vertices: [CGPoint] = [
+                mapPoint(cx - radius * 0.65, cy - radius * 0.88),
+                mapPoint(cx + radius * 0.95, cy),
+                mapPoint(cx - radius * 0.65, cy + radius * 0.88),
+                mapPoint(cx - radius * 0.65, cy),
+            ]
+            let corePath = roundedPolygonPath(vertices: vertices, cornerRadius: 32.0 * scale)
+            if let cgContext = NSGraphicsContext.current?.cgContext {
+                cgContext.saveGState()
+                cgContext.addPath(corePath)
+                cgContext.fillPath()
+                cgContext.restoreGState()
+            }
+
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Music.Log"
+        return image
+    }
+
+    private nonisolated static func roundedPolygonPath(vertices: [CGPoint], cornerRadius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let count = vertices.count
+        guard count >= 3 else { return path }
+
+        for i in 0..<count {
+            let prev = vertices[(i - 1 + count) % count]
+            let curr = vertices[i]
+            let next = vertices[(i + 1) % count]
+
+            let v1 = CGPoint(x: prev.x - curr.x, y: prev.y - curr.y)
+            let v2 = CGPoint(x: next.x - curr.x, y: next.y - curr.y)
+            let l1 = max(hypot(v1.x, v1.y), 1.0)
+            let l2 = max(hypot(v2.x, v2.y), 1.0)
+            let cr = min(cornerRadius, l1 * 0.42, l2 * 0.42)
+
+            let pIn = CGPoint(x: curr.x + (v1.x / l1) * cr, y: curr.y + (v1.y / l1) * cr)
+            let pOut = CGPoint(x: curr.x + (v2.x / l2) * cr, y: curr.y + (v2.y / l2) * cr)
+
+            if i == 0 {
+                path.move(to: pIn)
+            } else {
+                path.addLine(to: pIn)
+            }
+            path.addQuadCurve(to: pOut, control: curr)
+        }
+
+        path.closeSubpath()
+        return path
+    }
+}

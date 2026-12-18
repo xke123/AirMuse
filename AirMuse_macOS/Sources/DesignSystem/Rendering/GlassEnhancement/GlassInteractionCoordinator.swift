@@ -1,6 +1,13 @@
 import AppKit
 import Foundation
 
+public enum LaunchIntroStyle: String, CaseIterable, Sendable {
+    /// Stage 3 lands the play triangle on `playPauseButton`, briefly showcases playback controls, then crossfades to idle track info.
+    case revealControlsThenIdle
+    /// Stage 3 glides the play triangle toward `playPauseButton` and crossfades directly into the idle panel state.
+    case directCrossfadeToIdle
+}
+
 // MARK: - GlassInteractionCoordinator
 
 /// Coordinates global rendering preferences (`Original` vs `Enhanced`, `1×` vs `Retina 4×`, `uiScale`, frosted normal bars)
@@ -20,6 +27,7 @@ public final class GlassInteractionCoordinator {
         static let trackpadGestures = "airmuse.ui.trackpadGestures"
         static let pinchModeGesture = "airmuse.ui.pinchModeGesture"
         static let modeSequenceTotalDuration = "airmuse.ui.modeSequenceTotalDuration"
+        static let launchIntroStyle = "airmuse.ui.launchIntroStyle"
     }
 
     public var renderMode: AirMuseRenderMode {
@@ -91,6 +99,14 @@ public final class GlassInteractionCoordinator {
         }
     }
 
+    /// Startup animation variant (LOML -> Music.Log -> Main Player).
+    public var launchIntroStyle: LaunchIntroStyle {
+        didSet {
+            guard oldValue != launchIntroStyle else { return }
+            UserDefaults.standard.set(launchIntroStyle.rawValue, forKey: Keys.launchIntroStyle)
+        }
+    }
+
     public var isEnhancedMode: Bool {
         renderMode == .enhanced
     }
@@ -129,5 +145,12 @@ public final class GlassInteractionCoordinator {
 
         let storedModeDuration = UserDefaults.standard.double(forKey: Keys.modeSequenceTotalDuration)
         self.modeSequenceTotalDuration = storedModeDuration >= 0.3 ? storedModeDuration : 1.0
+
+        if let rawIntro = UserDefaults.standard.string(forKey: Keys.launchIntroStyle),
+           let intro = LaunchIntroStyle(rawValue: rawIntro) {
+            self.launchIntroStyle = intro
+        } else {
+            self.launchIntroStyle = .revealControlsThenIdle
+        }
     }
 }
