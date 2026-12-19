@@ -59,7 +59,6 @@ AirMuse/
 ├── icon/                         # Music.Log（根目录）与 LOML（loml/）矢量/透明 PNG/.iconset/.icns 资产
 │   ├── generate_logo.py          # 基于三元素守恒几何的一键 SVG/PNG/ICNS 生成器
 │   ├── README.md                 # 图标规格与生成参数说明
-│   ├── MusicLog.icns             # 带深色玻璃圆角底板的 macOS 图标包
 │   ├── MusicLog_Transparent.icns # 完全透明无底板的 macOS 图标包（build.sh 默认使用）
 │   └── loml/                     # LOML（吾生志）母品牌独立矢量、PNG 与 .icns 资产
 ├── airplay/                      # AIRPLAY-zion 原版逆向工程资料、RLE 解码器与解包位图资源

@@ -13,8 +13,8 @@ All coordinates are scaled cleanly 4x from the 256x256 reference geometry to a
 1024x1024 canvas.
 
 Outputs:
-  icon/                   Music.Log primary app icon & brand kit (MusicLog.icns)
-  icon/loml/              LOML (吾生志) brand kit (LOML.icns)
+  icon/                   Music.Log transparent app icon & brand kit (MusicLog_Transparent.icns)
+  icon/loml/              LOML (吾生志) transparent brand kit (LOML_Transparent.icns)
 
 Usage:
   python3 generate_logo.py                # Generate both Music.Log and LOML assets
@@ -99,7 +99,6 @@ def build_geometry(brand: str, core_mode: str = "play") -> dict[str, str]:
         bar_a = {"x": 176, "y": 272, "w": 88, "h": 480, "rx": 44}
         bar_b = {"x": 760, "y": 272, "w": 88, "h": 480, "rx": 44}
         core_path = rounded_poly_path(diamond_pts(512, 512, 208), 56)
-        glow_opacity = "0.22"
     elif brand == "musiclog":
         bar_a = {"x": 208, "y": 196, "w": 608, "h": 104, "rx": 52}
         bar_b = {"x": 208, "y": 724, "w": 608, "h": 104, "rx": 52}
@@ -111,7 +110,6 @@ def build_geometry(brand: str, core_mode: str = "play") -> dict[str, str]:
             core_path = rounded_poly_path(diamond_pts(512, 512, 152), 40)
         else:
             raise ValueError(f"Unsupported core_mode: {core_mode}")
-        glow_opacity = "0.34"
     else:
         raise ValueError(f"Unsupported brand: {brand}")
 
@@ -119,7 +117,6 @@ def build_geometry(brand: str, core_mode: str = "play") -> dict[str, str]:
         "bar_a": f'x="{bar_a["x"]}" y="{bar_a["y"]}" width="{bar_a["w"]}" height="{bar_a["h"]}" rx="{bar_a["rx"]}"',
         "bar_b": f'x="{bar_b["x"]}" y="{bar_b["y"]}" width="{bar_b["w"]}" height="{bar_b["h"]}" rx="{bar_b["rx"]}"',
         "core_d": core_path,
-        "glow_opacity": glow_opacity,
     }
 
 
@@ -127,7 +124,7 @@ def create_svg(brand: str, style: str, core_mode: str = "play") -> str:
     """
     Creates the 1024x1024 SVG document for:
       - brand: "musiclog" or "loml"
-      - style: "app_icon" | "transparent" | "glyph"
+      - style: "transparent" | "glyph"
     """
     geom = build_geometry(brand, core_mode=core_mode)
 
@@ -142,7 +139,10 @@ def create_svg(brand: str, style: str, core_mode: str = "play") -> str:
             f'</svg>\n'
         )
 
-    glass_defs = f"""    <linearGradient id="barFill" x1="240" y1="160" x2="800" y2="864" gradientUnits="userSpaceOnUse">
+    if style != "transparent":
+        raise ValueError(f"Unsupported style: {style}")
+
+    glass_defs = """    <linearGradient id="barFill" x1="240" y1="160" x2="800" y2="864" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.52"/>
       <stop offset="50%" stop-color="#E2E8F0" stop-opacity="0.24"/>
       <stop offset="100%" stop-color="#CBD5E1" stop-opacity="0.38"/>
@@ -158,33 +158,11 @@ def create_svg(brand: str, style: str, core_mode: str = "play") -> str:
       <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.90"/>
     </linearGradient>"""
 
-    backdrop_defs = ""
-    backdrop_nodes = ""
-    if style == "app_icon":
-        backdrop_defs = f"""    <linearGradient id="sq" x1="80" y1="64" x2="944" y2="960" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#272D38"/>
-      <stop offset="55%" stop-color="#141820"/>
-      <stop offset="100%" stop-color="#0B0E14"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="48%" r="54%">
-      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="{geom["glow_opacity"]}"/>
-      <stop offset="65%" stop-color="#A5B4FC" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-    </radialGradient>
-"""
-        backdrop_nodes = (
-            '  <rect x="56" y="56" width="912" height="912" rx="216" '
-            'fill="url(#sq)" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="8"/>\n'
-            '  <rect x="56" y="56" width="912" height="912" rx="216" fill="url(#glow)"/>\n'
-        )
-    elif style != "transparent":
-        raise ValueError(f"Unsupported style: {style}")
-
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS_SIZE} {CANVAS_SIZE}" width="{CANVAS_SIZE}" height="{CANVAS_SIZE}" fill="none">
   <defs>
-{backdrop_defs}{glass_defs}
+{glass_defs}
   </defs>
-{backdrop_nodes}  <rect {geom["bar_a"]} fill="url(#barFill)" stroke="url(#str)" stroke-width="8"/>
+  <rect {geom["bar_a"]} fill="url(#barFill)" stroke="url(#str)" stroke-width="8"/>
   <rect {geom["bar_b"]} fill="url(#barFill)" stroke="url(#str)" stroke-width="8"/>
   <path d="{geom["core_d"]}" fill="url(#coreFill)" stroke="url(#str)" stroke-width="8"/>
 </svg>
@@ -267,7 +245,7 @@ def rasterize_svg_transparent(svg_path: Path, png_path: Path, size: int = CANVAS
 def build_iconset_and_icns(
     source_png: Path,
     output_icns: Path,
-    iconset_name: str = "AppIcon.iconset",
+    iconset_name: str = "AppIcon_Transparent.iconset",
 ) -> bool:
     """Builds an Apple iconset (16..1024) and compiles a macOS .icns bundle via iconutil."""
     if not HAS_PIL:
@@ -320,33 +298,24 @@ def generate_brand_suite(
     core_mode: str = "play",
     build_icns: bool = True,
 ) -> None:
-    """Generates app_icon, logo_transparent, logo_glyph, PNGs, iconset, and .icns."""
+    """Generates logo_transparent, logo_glyph, PNG, transparent iconset, and .icns."""
     outdir.mkdir(parents=True, exist_ok=True)
 
-    app_svg_path = outdir / "app_icon.svg"
     trans_svg_path = outdir / "logo_transparent.svg"
     glyph_svg_path = outdir / "logo_glyph.svg"
 
-    app_svg_path.write_text(create_svg(brand, "app_icon", core_mode=core_mode), encoding="utf-8")
     trans_svg_path.write_text(create_svg(brand, "transparent", core_mode=core_mode), encoding="utf-8")
     glyph_svg_path.write_text(create_svg(brand, "glyph", core_mode=core_mode), encoding="utf-8")
-    print(f"  [+] SVG ({brand}): {app_svg_path.name}, {trans_svg_path.name}, {glyph_svg_path.name}")
+    print(f"  [+] SVG ({brand}): {trans_svg_path.name}, {glyph_svg_path.name}")
 
-    app_png_path = outdir / "app_icon.png"
     trans_png_path = outdir / "logo_transparent.png"
 
-    if not rasterize_svg_transparent(app_svg_path, app_png_path, size=CANVAS_SIZE):
-        raise RuntimeError(f"Failed to rasterize {app_svg_path}")
     if not rasterize_svg_transparent(trans_svg_path, trans_png_path, size=CANVAS_SIZE):
         raise RuntimeError(f"Failed to rasterize {trans_svg_path}")
-    print(f"  [+] PNG ({brand}): {app_png_path.name}, {trans_png_path.name} (1024x1024 RGBA)")
+    print(f"  [+] PNG ({brand}): {trans_png_path.name} (1024x1024 RGBA)")
 
     if build_icns and sys.platform == "darwin":
-        icns_path = outdir / icns_filename
-        if build_iconset_and_icns(app_png_path, icns_path):
-            print(f"  [+] ICNS ({brand}): {icns_path.name} + AppIcon.iconset/")
-        transparent_icns_name = f"{Path(icns_filename).stem}_Transparent.icns"
-        transparent_icns_path = outdir / transparent_icns_name
+        transparent_icns_path = outdir / icns_filename
         if build_iconset_and_icns(
             trans_png_path,
             transparent_icns_path,
@@ -371,7 +340,7 @@ def main() -> None:
     parser.add_argument(
         "--no-icns",
         action="store_true",
-        help="Skip AppIcon.iconset and .icns bundle generation",
+        help="Skip AppIcon_Transparent.iconset and .icns bundle generation",
     )
     parser.add_argument(
         "--outdir",
@@ -392,14 +361,14 @@ def main() -> None:
     generate_brand_suite(
         brand="musiclog",
         outdir=root_outdir,
-        icns_filename="MusicLog.icns",
+        icns_filename="MusicLog_Transparent.icns",
         core_mode=args.core,
         build_icns=build_icns,
     )
     generate_brand_suite(
         brand="loml",
         outdir=root_outdir / "loml",
-        icns_filename="LOML.icns",
+        icns_filename="LOML_Transparent.icns",
         core_mode=args.core,
         build_icns=build_icns,
     )
