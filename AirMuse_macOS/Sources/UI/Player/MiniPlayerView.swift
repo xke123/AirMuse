@@ -427,6 +427,7 @@ open class MiniPlayerView: GlassMiniPlayer {
         playPauseButton.toolTip = "播放 / 暂停"
         nextButton.toolTip = "下一首"
         ejectButton.dimWhenDisabled = false
+        ejectButton.showHighlightBackdrop = false
         ejectButton.toolTip = "收藏当前曲目"
 
         stopButton.onClick = { [weak self] in self?.onStop?() }

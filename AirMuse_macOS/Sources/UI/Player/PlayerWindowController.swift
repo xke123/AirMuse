@@ -147,6 +147,7 @@ open class PlayerWindowController: NSWindowController {
     public func finalizeMorphState(isMini: Bool, slotFrame: NSRect) {
         visualContainer.layer?.masksToBounds = false
         playerView.alphaValue = 1.0
+        playerView.restoreContentVisibility()
         miniPlayerView.alphaValue = 1.0
         playerView.isHidden = isMini
         miniPlayerView.isHidden = !isMini
@@ -173,9 +174,6 @@ open class PlayerWindowController: NSWindowController {
     private func wireActions() {
         playerView.onPlayPause = { [weak self] in
             self?.executeCommand(action: "play_pause", location: "main_player") { try await self?.coordinator.playPause() }
-        }
-        playerView.onStop = { [weak self] in
-            self?.executeCommand(action: "stop", location: "main_player") { try await self?.coordinator.pause() }
         }
         playerView.onNext = { [weak self] in
             self?.executeCommand(action: "skip_next", location: "main_player") { try await self?.coordinator.skipToNext() }

@@ -81,6 +81,7 @@ open class LibraryWindowController: NSWindowController {
     private let stateStore = MediaResourceStateStore()
     private var stateObserverID: UUID?
     public var onObservedResourceStateChanged: ((String, MediaResourceState) -> Void)?
+    public var onCapabilitiesChanged: (() -> Void)?
     private var currentSessionSnapshot: SessionSnapshot = .initial
     private var sessionTask: Task<Void, Never>?
 
@@ -148,6 +149,7 @@ open class LibraryWindowController: NSWindowController {
                 if let adapter = try? await registry.activate(providerID: pid) {
                     self.stateStore.configure(provider: adapter.mutationProvider)
                 }
+                await self.refreshMediaCapabilities(providerID: pid)
             }
         }
         if let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
@@ -469,6 +471,9 @@ open class LibraryWindowController: NSWindowController {
                     accountID: snap.context?.accountID ?? "",
                     storefront: snap.context?.storefront ?? ""
                 ))
+                Task { @MainActor [weak self] in
+                    await self?.refreshMediaCapabilities(providerID: pid)
+                }
                 self.updateTopBarTitle()
                 switch snap.sessionState {
                 case .signedOut, .expired, .invalidating:
@@ -2620,10 +2625,38 @@ open class LibraryWindowController: NSWindowController {
         contentView.refreshOpenDetailPlayMenu()
     }
 
+    private func refreshMediaCapabilities(providerID: ProviderID) async {
+        if let adapter = try? await registry?.activate(providerID: providerID) {
+            stateStore.configure(provider: adapter.mutationProvider)
+        }
+        let pid = providerID.rawValue
+        let samples: [MediaResourceReference] = [
+            MediaResourceReference(kind: .song, providerID: pid, canonicalID: "_cap_song", title: ""),
+            MediaResourceReference(kind: .queueEntry, providerID: pid, canonicalID: "_cap_queue", title: ""),
+            MediaResourceReference(kind: .album, providerID: pid, canonicalID: "_cap_album", title: ""),
+            MediaResourceReference(kind: .artist, providerID: pid, canonicalID: "_cap_artist", title: ""),
+            MediaResourceReference(kind: .playlist(.platform), providerID: pid, canonicalID: "_cap_playlist_platform", title: ""),
+            MediaResourceReference(kind: .playlist(.personal), providerID: pid, canonicalID: "_cap_playlist_personal", title: ""),
+            MediaResourceReference(kind: .station, providerID: pid, canonicalID: "_cap_station", title: "")
+        ]
+        await stateStore.prefetchCapabilities(for: samples)
+        refreshDetailActionButtons()
+        onCapabilitiesChanged?()
+    }
+
     public func currentFavoriteStatus(for track: MusicTrack) -> (normalizedKey: String, isFavorited: Bool?, isPending: Bool, isEnabled: Bool) {
         let resource = MediaResourceReference.from(track: track)
         let caps = mediaCapabilities(for: resource)
         let state = stateStore.state(for: resource)
+        if !caps.canSetFavorite && currentSessionSnapshot.sessionState == .authenticated {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let refreshed = await self.stateStore.refreshCapabilities(for: resource)
+                if refreshed.canSetFavorite {
+                    self.onCapabilitiesChanged?()
+                }
+            }
+        }
         prefetchResourceStateIfNeeded(resource: resource, state: state, capabilities: caps)
         return (
             resource.normalizedKey,
@@ -2637,7 +2670,21 @@ open class LibraryWindowController: NSWindowController {
         let resource = MediaResourceReference.from(track: track)
         let caps = mediaCapabilities(for: resource)
         guard caps.isAuthenticated, caps.canSetFavorite else {
-            queueDockView.showFeedback("请先登录 Apple Music 后再操作收藏")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let refreshed = await self.stateStore.refreshCapabilities(for: resource)
+                guard refreshed.isAuthenticated, refreshed.canSetFavorite else {
+                    self.queueDockView.showFeedback("请先登录 Apple Music 后再操作收藏")
+                    return
+                }
+                let latestState = self.stateStore.state(for: resource)
+                if latestState.favorite.confirmedBool == true {
+                    self.dispatchMediaAction(.unfavorite(resource))
+                } else {
+                    self.dispatchMediaAction(.favorite(resource))
+                }
+                self.onCapabilitiesChanged?()
+            }
             return
         }
         let state = stateStore.state(for: resource)

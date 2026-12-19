@@ -803,7 +803,6 @@ private final class PlayerHoverControlsContainer: NSView {
 open class PlayerView: GlassSurface {
 
     public var onPlayPause: (() -> Void)?
-    public var onStop: (() -> Void)?
     public var onNext: (() -> Void)?
     public var onPrevious: (() -> Void)?
     public var onSeek: ((Int64) -> Void)?
@@ -854,7 +853,6 @@ open class PlayerView: GlassSurface {
     private let topAuroraFogView = AuroraGlassFogView()
     private let bottomAuroraFogView = AuroraGlassFogView()
     private let playbackButtonsHost = NSView()
-    private let stopButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
     private let prevButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
     private let playPauseButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
     private let nextButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
@@ -952,7 +950,7 @@ open class PlayerView: GlassSurface {
         artworkView.layer?.borderWidth = 0.5
         artworkView.layer?.borderColor = NSColor(white: 1.0, alpha: 0.16).cgColor
         artworkView.imageScaling = .scaleProportionallyUpOrDown
-        artworkView.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Album Art")
+        artworkView.image = BrandLogoRenderer.makeLOMLTemplateImage(pointSize: 64.0)
         artworkView.contentTintColor = OriginalDesignTokens.Colors.subSilver
         artworkContainer.addSubview(artworkView)
 
@@ -992,25 +990,23 @@ open class PlayerView: GlassSurface {
         playbackButtonsHost.wantsLayer = true
         controlsContainer.addSubview(playbackButtonsHost)
 
-        for btn in [stopButton, prevButton, playPauseButton, nextButton, ejectButton] {
+        for btn in [prevButton, playPauseButton, nextButton, ejectButton] {
             btn.enableDarkHalo = true
             btn.enablePersistentLiquidGlass = false
         }
 
-        stopButton.toolTip = "停止"
         prevButton.toolTip = "上一首"
         playPauseButton.toolTip = "播放 / 暂停"
         nextButton.toolTip = "下一首"
+        ejectButton.showHighlightBackdrop = false
         ejectButton.toolTip = "收藏当前曲目"
 
-        stopButton.onClick = { [weak self] in self?.onStop?() }
         prevButton.onClick = { [weak self] in self?.onPrevious?() }
         playPauseButton.onClick = { [weak self] in self?.onPlayPause?() }
         nextButton.onClick = { [weak self] in self?.onNext?() }
         ejectButton.onClick = { [weak self] in self?.onToggleFavorite?() }
         ejectButton.setAccessibilityLabel("收藏当前曲目")
 
-        playbackButtonsHost.addSubview(stopButton)
         playbackButtonsHost.addSubview(prevButton)
         playbackButtonsHost.addSubview(playPauseButton)
         playbackButtonsHost.addSubview(nextButton)
@@ -1303,7 +1299,6 @@ open class PlayerView: GlassSurface {
     private func reloadSprites() {
         let s = GlassInteractionCoordinator.shared.uiScale
 
-        stopButton.setSymbol(name: "square.fill", pointSize: 13.0 * s, weight: .bold)
         prevButton.setSymbol(name: "backward.fill", pointSize: 13.5 * s, weight: .bold)
         playPauseButton.setSymbol(name: isPlayingState ? "pause.fill" : "play.fill", pointSize: 16.5 * s, weight: .bold)
         nextButton.setSymbol(name: "forward.fill", pointSize: 13.5 * s, weight: .bold)
@@ -1656,6 +1651,20 @@ open class PlayerView: GlassSurface {
         controlsContainer.alphaValue = (isHoveringPanel || isKeyboardControlsActive) ? contentAlpha : 0.0
     }
 
+    /// Restores full visibility for normal-mode content subviews after collapse/morph transitions.
+    public func restoreContentVisibility() {
+        artworkContainer.alphaValue = 1.0
+        idleContainer.alphaValue = isHoveringPanel ? 0.0 : 1.0
+        progressView.alphaValue = 1.0
+        streamLoadingView.alphaValue = 1.0
+        currentTimeView.alphaValue = 1.0
+        durationTimeView.alphaValue = 1.0
+        controlsContainer.alphaValue = (isHoveringPanel || isKeyboardControlsActive) ? 1.0 : 0.0
+    }
+
+    internal var artworkContainerAlphaForTesting: CGFloat { artworkContainer.alphaValue }
+    internal var artworkImageAccessibilityDescriptionForTesting: String? { artworkView.image?.accessibilityDescription }
+
     private func teardownScrollIntroVisuals(committed: Bool, keepCollapsedHidden: Bool = false) {
         if let subID = introDriverSubID {
             MotionCoordinator.shared.displayDriver.stop(id: subID)
@@ -1668,20 +1677,9 @@ open class PlayerView: GlassSurface {
         let pending = introCompletion
         introCompletion = nil
 
-        if keepCollapsedHidden {
-            clearScrollPresentation()
-            alphaValue = 0.0
-        } else {
-            clearScrollPresentation()
-            alphaValue = 1.0
-            artworkContainer.alphaValue = 1.0
-            idleContainer.alphaValue = isHoveringPanel ? 0.0 : 1.0
-            progressView.alphaValue = 1.0
-            streamLoadingView.alphaValue = 1.0
-            currentTimeView.alphaValue = 1.0
-            durationTimeView.alphaValue = 1.0
-            controlsContainer.alphaValue = (isHoveringPanel || isKeyboardControlsActive) ? 1.0 : 0.0
-        }
+        clearScrollPresentation()
+        restoreContentVisibility()
+        alphaValue = keepCollapsedHidden ? 0.0 : 1.0
         pending?(committed)
     }
 
@@ -1873,19 +1871,18 @@ open class PlayerView: GlassSurface {
         titleLabel.frame = NSRect(x: rightColLeft, y: appKitY(topY: 26.0 * s, height: 19.0 * s), width: rightColW, height: 19.0 * s)
         artistLabel.frame = NSRect(x: rightColLeft, y: appKitY(topY: 46.0 * s, height: 16.0 * s), width: rightColW, height: 16.0 * s)
 
-        // Right Column Upper (Hover): 5 playback control buttons
+        // Right Column Upper (Hover): 4 playback control buttons (prev / playPause / next / favorite)
         let ctrlSize = 28.0 * s
         let ctrlGap = 6.0 * s
-        let groupW = ctrlSize * 5.0 + ctrlGap * 4.0
+        let groupW = ctrlSize * 4.0 + ctrlGap * 3.0
         let startX = rightColLeft + max(0, (rightColW - groupW) * 0.5)
         let ctrlY = appKitY(topY: 28.0 * s, height: ctrlSize)
         playbackButtonsHost.frame = NSRect(x: startX, y: ctrlY, width: groupW, height: ctrlSize)
 
-        stopButton.frame = NSRect(x: 0, y: 0, width: ctrlSize, height: ctrlSize)
-        prevButton.frame = NSRect(x: ctrlSize + ctrlGap, y: 0, width: ctrlSize, height: ctrlSize)
-        playPauseButton.frame = NSRect(x: (ctrlSize + ctrlGap) * 2.0, y: 0, width: ctrlSize, height: ctrlSize)
-        nextButton.frame = NSRect(x: (ctrlSize + ctrlGap) * 3.0, y: 0, width: ctrlSize, height: ctrlSize)
-        ejectButton.frame = NSRect(x: (ctrlSize + ctrlGap) * 4.0, y: 0, width: ctrlSize, height: ctrlSize)
+        prevButton.frame = NSRect(x: 0, y: 0, width: ctrlSize, height: ctrlSize)
+        playPauseButton.frame = NSRect(x: ctrlSize + ctrlGap, y: 0, width: ctrlSize, height: ctrlSize)
+        nextButton.frame = NSRect(x: (ctrlSize + ctrlGap) * 2.0, y: 0, width: ctrlSize, height: ctrlSize)
+        ejectButton.frame = NSRect(x: (ctrlSize + ctrlGap) * 3.0, y: 0, width: ctrlSize, height: ctrlSize)
 
         // 3. Top glass bar window buttons
         let wbSize = 13.0 * s
@@ -1978,6 +1975,11 @@ open class PlayerView: GlassSurface {
         }
         applyFavoriteButtonSymbol(scale: GlassInteractionCoordinator.shared.uiScale)
     }
+
+    internal var playbackControlCountForTesting: Int { playbackButtonsHost.subviews.count }
+    internal var isFavoriteButtonEnabledForTesting: Bool { ejectButton.isEnabled }
+    internal var isFavoriteBackdropVisibleForTesting: Bool { ejectButton.isHoverBackdropVisible }
+    internal func triggerFavoriteButtonForTesting() { ejectButton.onClick?() }
 
     private func applyFavoriteButtonSymbol(scale s: CGFloat) {
         let symbolName = (currentFavoriteState == true) ? "star.fill" : "star"
@@ -2165,8 +2167,8 @@ open class PlayerView: GlassSurface {
         } else {
             artworkFadeOverlay.isHidden = true
             artworkFadeOverlay.image = nil
-            artworkView.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "Album Art")
-            artworkView.imageScaling = .scaleProportionallyDown
+            artworkView.image = BrandLogoRenderer.makeLOMLTemplateImage(pointSize: 64.0)
+            artworkView.imageScaling = .scaleProportionallyUpOrDown
             artworkCacheKey = "none"
             ambientArtwork = nil
             composer.updateAmbientColor(nil, animated: true)

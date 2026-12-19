@@ -374,6 +374,7 @@ public final class UnifiedStageController {
     private var restoreLibraryOnExpand: Bool = false
     private var restoreLyricsFullOnExpand: Bool = false
     private var preMiniPlayerScreenOrigin: NSPoint?
+    private var suppressNextDeminiaturizeOpen: Bool = false
 
     // Active stage animation tracking (M02 / M12 / M13 / M14)
     private let stageOwnerID = "UnifiedStage-\(UUID().uuidString)"
@@ -726,10 +727,19 @@ public final class UnifiedStageController {
         }
     }
 
-    public func showAndFocus() {
+    public func showAndFocus(playLaunchAnimation: Bool = false) {
+        if hostWindow.isMiniaturized {
+            if playLaunchAnimation {
+                suppressNextDeminiaturizeOpen = true
+            }
+            hostWindow.deminiaturize(nil)
+        }
         relayoutStage()
         hostWindow.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        if playLaunchAnimation {
+            playChoreographedStageOpen()
+        }
     }
 
     /// Triggers M01 non-blocking glass-bar scroll intro on Main Player, followed automatically
@@ -909,6 +919,7 @@ public final class UnifiedStageController {
 
     private func collapseStageAndMiniaturize() {
         collapseVisibleModulesThenPlayer { [weak self] in
+            self?.suppressNextDeminiaturizeOpen = false
             self?.hostWindow.miniaturize(nil)
         }
     }
@@ -2177,6 +2188,10 @@ public final class UnifiedStageController {
     }
 
     @objc private func handleWindowDidDeminiaturize() {
+        if suppressNextDeminiaturizeOpen {
+            suppressNextDeminiaturizeOpen = false
+            return
+        }
         relayoutStage()
         playChoreographedStageOpen()
     }

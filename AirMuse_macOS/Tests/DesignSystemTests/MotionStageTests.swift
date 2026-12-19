@@ -782,5 +782,90 @@ struct MotionStageTests {
         #expect(player.isScrollPresentationActive == false)
         #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
     }
+
+    @Test("Idle PlayerView uses LOML logo placeholder and restores artwork visibility after collapse")
+    func testIdleLOMLPlaceholderAndPostCollapseArtworkVisibility() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+
+        let (_, playerCtrl, _, _, _) = makeStage()
+        let player = playerCtrl.playerView
+        player.frame = NSRect(x: 0, y: 0, width: 495, height: 159)
+        player.layoutSubtreeIfNeeded()
+
+        #expect(player.artworkImageAccessibilityDescriptionForTesting == "LOML")
+        #expect(player.artworkContainerAlphaForTesting == 1.0)
+
+        var collapsedCommitted = false
+        playerCtrl.playScrollCollapseIfEligible { committed in
+            collapsedCommitted = committed
+        }
+        for _ in 0..<40 {
+            MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+        }
+        #expect(collapsedCommitted == true)
+        #expect(player.alphaValue == 0.0)
+        // Content subviews must not remain trapped at alpha 0 after collapse teardown
+        #expect(player.artworkContainerAlphaForTesting == 1.0)
+
+        playerCtrl.finalizeMorphState(isMini: false, slotFrame: NSRect(x: 0, y: 0, width: 495, height: 159))
+        #expect(player.alphaValue == 1.0)
+        #expect(player.artworkContainerAlphaForTesting == 1.0)
+    }
+
+    @Test("showAndFocus(playLaunchAnimation: true) replays choreographed launch intro and settles cleanly")
+    func testShowAndFocusReplaysLaunchAnimation() {
+        let savedRM = MotionAccessibility.shared.reduceMotionOverride
+        defer {
+            MotionAccessibility.shared.reduceMotionOverride = savedRM
+            MotionCoordinator.shared.displayDriver.stopAll()
+        }
+        MotionAccessibility.shared.reduceMotionOverride = false
+
+        let (stage, playerCtrl, lyricsView, libCtrl, _) = makeStage()
+        stage.relayoutStage()
+
+        stage.showAndFocus(playLaunchAnimation: true)
+        #expect(playerCtrl.playerView.isScrollIntroActive == true)
+        #expect(lyricsView.isHidden == true)
+        #expect(libCtrl.moduleView.isHidden == true)
+
+        // Step Stage 1 (Main launch morph) and Stage 2 (Lyrics & Library reveal) to completion
+        for _ in 0..<180 {
+            MotionCoordinator.shared.displayDriver.stepManually(dt: 0.02)
+        }
+
+        #expect(playerCtrl.playerView.isScrollIntroActive == false)
+        #expect(playerCtrl.playerView.alphaValue == 1.0)
+        #expect(playerCtrl.playerView.artworkContainerAlphaForTesting == 1.0)
+        #expect(lyricsView.isHidden == false)
+        #expect(libCtrl.moduleView.isHidden == false)
+        #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
+    }
+
+    @Test("Main PlayerView removes stop button (4 controls) and favorite button fires when enabled")
+    func testMainPlayerFourControlsAndFavoriteClick() {
+        let player = PlayerView(frame: NSRect(x: 0, y: 0, width: 495, height: 159))
+        player.layoutSubtreeIfNeeded()
+        #expect(player.playbackControlCountForTesting == 4)
+
+        var favoriteTapped = 0
+        player.onToggleFavorite = { favoriteTapped += 1 }
+        player.setFavoriteState(isFavorited: false, isPending: false, isEnabled: true)
+        #expect(player.isFavoriteButtonEnabledForTesting == true)
+        player.triggerFavoriteButtonForTesting()
+        #expect(favoriteTapped == 1)
+
+        // Favorited state highlights the filled star without leaving a persistent circular backdrop
+        player.setFavoriteState(isFavorited: true, isPending: false, isEnabled: true)
+        #expect(player.isFavoriteBackdropVisibleForTesting == false)
+
+        player.setFavoriteState(isFavorited: nil, isPending: false, isEnabled: false)
+        #expect(player.isFavoriteButtonEnabledForTesting == false)
+    }
 }
 }

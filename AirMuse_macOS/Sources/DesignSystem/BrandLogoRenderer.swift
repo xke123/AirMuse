@@ -63,6 +63,55 @@ public enum BrandLogoRenderer {
         return image
     }
 
+    // Exact 1024x1024 LOML geometry from `icon/loml/logo_glyph.svg`:
+    //   barA: (176, 272, 88, 480), rx=44
+    //   barB: (760, 272, 88, 480), rx=44
+    //   centerCore: 45° rotated diamond centered at (512, 512), r=208, cornerRadius=56
+    /// Builds a monochrome template `NSImage` for the LOML 3-element mark with balanced square padding.
+    public static func makeLOMLTemplateImage(pointSize: CGFloat = 64.0) -> NSImage {
+        let size = NSSize(width: pointSize, height: pointSize)
+        let image = NSImage(size: size, flipped: true) { _ in
+            let scale = pointSize / 1024.0
+            func mapPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: x * scale, y: y * scale)
+            }
+            func mapRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect {
+                NSRect(x: x * scale, y: y * scale, width: w * scale, height: h * scale)
+            }
+
+            NSColor.black.setFill()
+
+            let rx = 44.0 * scale
+            let leftBar = NSBezierPath(roundedRect: mapRect(176, 272, 88, 480), xRadius: rx, yRadius: rx)
+            leftBar.fill()
+
+            let rightBar = NSBezierPath(roundedRect: mapRect(760, 272, 88, 480), xRadius: rx, yRadius: rx)
+            rightBar.fill()
+
+            let cx: CGFloat = 512.0
+            let cy: CGFloat = 512.0
+            let radius: CGFloat = 208.0
+            let vertices: [CGPoint] = [
+                mapPoint(cx, cy - radius),
+                mapPoint(cx + radius, cy),
+                mapPoint(cx, cy + radius),
+                mapPoint(cx - radius, cy),
+            ]
+            let corePath = roundedPolygonPath(vertices: vertices, cornerRadius: 56.0 * scale)
+            if let cgContext = NSGraphicsContext.current?.cgContext {
+                cgContext.saveGState()
+                cgContext.addPath(corePath)
+                cgContext.fillPath()
+                cgContext.restoreGState()
+            }
+
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "LOML"
+        return image
+    }
+
     private nonisolated static func roundedPolygonPath(vertices: [CGPoint], cornerRadius: CGFloat) -> CGPath {
         let path = CGMutablePath()
         let count = vertices.count

@@ -332,4 +332,21 @@ struct MediaResourceStateStoreTests {
         // Cache stayed bounded
         #expect(store.state(for: pinned) == .unknown)
     }
+
+    @Test("prefetchCapabilities populates authenticated favorite capabilities from playbackOnly default")
+    func testPrefetchCapabilitiesUpdatesFavoriteAccess() async {
+        let provider = MockMutationProvider()
+        let store = MediaResourceStateStore()
+        store.configure(provider: provider)
+        store.setScope(.init(accountID: "acct-cap", storefront: "cn"))
+
+        let song = MediaResourceReference(kind: .song, canonicalID: "s-cap", title: "Cap Song")
+        #expect(store.capabilities(for: song).isAuthenticated == false)
+        #expect(store.capabilities(for: song).canSetFavorite == false)
+
+        await store.prefetchCapabilities(for: [song])
+        let caps = store.capabilities(for: song)
+        #expect(caps.isAuthenticated == true)
+        #expect(caps.canSetFavorite == true)
+    }
 }

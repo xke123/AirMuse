@@ -49,6 +49,59 @@ struct BrandLogoRendererTests {
         #expect(opaqueCount < 36 * 36)
     }
 
+    @Test("LOML template image renders crisp 3-element mark with transparent background")
+    func lomlTemplateImageRendersCleanly() throws {
+        let image = BrandLogoRenderer.makeLOMLTemplateImage()
+        #expect(image.size == NSSize(width: 64, height: 64))
+        #expect(image.isTemplate)
+        #expect(image.accessibilityDescription == "LOML")
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 64,
+            pixelsHigh: 64,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            Issue.record("Failed to allocate NSBitmapImageRep")
+            return
+        }
+
+        rep.size = image.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: image.size))
+        NSGraphicsContext.restoreGraphicsState()
+
+        let corner = try #require(rep.colorAt(x: 0, y: 0))
+        #expect(corner.alphaComponent == 0)
+
+        let center = try #require(rep.colorAt(x: 32, y: 32))
+        #expect(center.alphaComponent > 0.9)
+
+        let leftArm = try #require(rep.colorAt(x: 13, y: 32))
+        #expect(leftArm.alphaComponent > 0.9)
+
+        let rightArm = try #require(rep.colorAt(x: 50, y: 32))
+        #expect(rightArm.alphaComponent > 0.9)
+
+        var opaqueCount = 0
+        for y in 0..<64 {
+            for x in 0..<64 {
+                if let px = rep.colorAt(x: x, y: y), px.alphaComponent > 0.1 {
+                    opaqueCount += 1
+                }
+            }
+        }
+        #expect(opaqueCount > 0)
+        #expect(opaqueCount < 64 * 64)
+    }
+
     @Test("LaunchLogoMorphOverlayView evaluates revealControlsThenIdle & directCrossfadeToIdle stage curves")
     func launchLogoMorphOverlayEvaluatesBothVariants() {
         let overlay = LaunchLogoMorphOverlayView(frame: NSRect(x: 0, y: 0, width: 396, height: 127))

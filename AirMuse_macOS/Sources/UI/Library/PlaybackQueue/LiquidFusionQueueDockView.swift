@@ -205,6 +205,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
 
     // Floating Toast Pill (appears above the queue button)
     private let toastGlassView = NSGlassEffectView(frame: .zero)
+    private let toastContentView = NSView(frame: .zero)
     private let toastFallbackView = NSView(frame: .zero)
     private let toastLabel = NSTextField(labelWithString: "")
 
@@ -241,9 +242,44 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     public var bottomBarHeight: CGFloat = 30 {
         didSet {
             guard oldValue != bottomBarHeight else { return }
+            applyCollapsedCapsuleTypography()
             needsLayout = true
         }
     }
+
+    private var capsuleHeight: CGFloat {
+        min(buttonSize, max(14, floor(bottomBarHeight - 1)))
+    }
+
+    private var collapsedY: CGFloat {
+        max(0, (bottomBarHeight - capsuleHeight) * 0.5)
+    }
+
+    private var collapsedIconSize: CGFloat {
+        min(14, max(10, floor(capsuleHeight - 4)))
+    }
+
+    private var originFontSize: CGFloat {
+        min(11, max(9.5, round((capsuleHeight * 0.62) * 2) / 2))
+    }
+
+    private var countFontSize: CGFloat {
+        min(10.5, max(9.0, round((capsuleHeight * 0.58) * 2) / 2))
+    }
+
+    internal var originCapsuleFrameForTesting: NSRect { originOverlayView.frame }
+    internal var isOriginCapsuleHiddenForTesting: Bool { originOverlayView.isHidden }
+    internal var originLabelFrameInDockForTesting: NSRect { originOverlayView.convert(originLabel.frame, to: self) }
+    internal var originIconFrameInDockForTesting: NSRect { originOverlayView.convert(originIconView.frame, to: self) }
+    internal var isOriginLabelHiddenForTesting: Bool { originLabel.isHidden }
+    internal var queueCapsuleFrameForTesting: NSRect { collapsedOverlayView.frame }
+    internal var queueIconFrameInDockForTesting: NSRect { collapsedOverlayView.convert(toggleIconView.frame, to: self) }
+    internal var queueCountFrameInDockForTesting: NSRect { collapsedOverlayView.convert(countLabel.frame, to: self) }
+    internal var isQueueCountHiddenForTesting: Bool { countLabel.isHidden }
+    internal var originLabelIntrinsicWidthForTesting: CGFloat { ceil(originLabel.intrinsicContentSize.width) }
+    internal var queueCountIntrinsicWidthForTesting: CGFloat { ceil(countLabel.intrinsicContentSize.width) }
+    internal var toastGlassFrameForTesting: NSRect { toastGlassView.frame }
+    internal var toastLabelFrameInToastForTesting: NSRect { toastLabel.frame }
 
     public init(coordinator: PlaybackCoordinatorV2) {
         self.coordinator = coordinator
@@ -280,9 +316,6 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     public override func hitTest(_ point: NSPoint) -> NSView? {
         let localPt = convert(point, from: superview)
         if isExpanded {
-            if !originOverlayView.isHidden && originOverlayView.frame.contains(localPt) {
-                return originButton
-            }
             if morphGlassView.frame.contains(localPt) {
                 return super.hitTest(point) ?? expandedContentView
             }
@@ -352,7 +385,11 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
 
         originLabel.font = NSFont.systemFont(ofSize: 11, weight: .medium)
         originLabel.textColor = .labelColor
+        originLabel.alignment = .left
         originLabel.lineBreakMode = .byTruncatingTail
+        originLabel.maximumNumberOfLines = 1
+        originLabel.cell?.usesSingleLineMode = true
+        originLabel.cell?.truncatesLastVisibleLine = true
         originLabel.isBezeled = false
         originLabel.drawsBackground = false
         originLabel.isEditable = false
@@ -397,6 +434,9 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         countLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         countLabel.textColor = .labelColor
         countLabel.alignment = .center
+        countLabel.maximumNumberOfLines = 1
+        countLabel.cell?.usesSingleLineMode = true
+        countLabel.cell?.truncatesLastVisibleLine = true
         countLabel.isHidden = true
         countLabel.isBezeled = false
         countLabel.drawsBackground = false
@@ -415,6 +455,8 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         toggleButton.action = #selector(toggleExpanded)
         collapsedOverlayView.addSubview(toggleButton)
 
+        applyCollapsedCapsuleTypography()
+
         // Floating Toast Pill
         toastGlassView.style = .regular
         toastGlassView.cornerRadius = 13
@@ -422,19 +464,29 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         toastGlassView.alphaValue = 0
         addSubview(toastGlassView)
 
+        toastContentView.wantsLayer = true
+        toastGlassView.contentView = toastContentView
+
         toastFallbackView.wantsLayer = true
         toastFallbackView.layer?.backgroundColor = NSColor(srgbRed: 28 / 255.0, green: 30 / 255.0, blue: 34 / 255.0, alpha: 0.94).cgColor
         toastFallbackView.layer?.cornerRadius = 13
         toastFallbackView.layer?.borderWidth = 0.5
         toastFallbackView.layer?.borderColor = NSColor(white: 1.0, alpha: 0.16).cgColor
         toastFallbackView.isHidden = true
-        toastGlassView.addSubview(toastFallbackView)
+        toastContentView.addSubview(toastFallbackView)
 
         toastLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         toastLabel.textColor = NSColor(white: 0.96, alpha: 1.0)
         toastLabel.lineBreakMode = .byTruncatingTail
         toastLabel.alignment = .center
-        toastGlassView.contentView = toastLabel
+        toastLabel.maximumNumberOfLines = 1
+        toastLabel.cell?.usesSingleLineMode = true
+        toastLabel.cell?.truncatesLastVisibleLine = true
+        toastLabel.isBezeled = false
+        toastLabel.drawsBackground = false
+        toastLabel.isEditable = false
+        toastLabel.isSelectable = false
+        toastContentView.addSubview(toastLabel)
 
         // Expanded content
         expandedContentView.wantsLayer = true
@@ -558,41 +610,63 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
 
     // MARK: - Layout & Morph Geometry
 
+    private func applyCollapsedCapsuleTypography() {
+        originLabel.font = NSFont.systemFont(ofSize: originFontSize, weight: .medium)
+        countLabel.font = NSFont.monospacedDigitSystemFont(ofSize: countFontSize, weight: .semibold)
+        let symCfg = NSImage.SymbolConfiguration(pointSize: max(8.5, collapsedIconSize - 1.5), weight: .semibold)
+        if let originImage = originIconView.image {
+            originIconView.image = originImage.withSymbolConfiguration(symCfg)
+        }
+        if let toggleImage = toggleIconView.image {
+            toggleIconView.image = toggleImage.withSymbolConfiguration(symCfg)
+        }
+    }
+
     public override func layout() {
         super.layout()
         glassContainer.frame = bounds
         let targetRect = targetMorphRect(expanded: isExpanded)
         if !isAnimatingMorph {
             morphGlassView.frame = targetRect
-            morphGlassView.cornerRadius = isExpanded ? 14 : buttonSize * 0.5
+            morphGlassView.cornerRadius = isExpanded ? 14 : capsuleHeight * 0.5
         }
         layoutOriginCapsule(relativeTo: morphGlassView.frame)
         layoutMorphSubviews(in: morphGlassView.bounds)
     }
 
+    private func measuredLabelWidth(for label: NSTextField, fallbackText: String, font: NSFont) -> CGFloat {
+        let intrinsicW = label.stringValue == fallbackText ? ceil(label.intrinsicContentSize.width) : 0
+        let attrW = ceil((fallbackText as NSString).size(withAttributes: [.font: font]).width) + 6
+        return max(intrinsicW + 2, attrW)
+    }
+
     private func collapsedWidth(for count: Int) -> CGFloat {
-        if snapshot.owner == .remoteEngine {
-            return buttonSize
+        let capH = capsuleHeight
+        if snapshot.owner == .remoteEngine || count <= 0 {
+            return capH
         }
-        guard count > 0 else { return buttonSize }
-        let digits = count >= 1000 ? 4 : (count >= 100 ? 3 : (count >= 10 ? 2 : 1))
-        return buttonSize + CGFloat(digits * 7 + 8)
+        let iconSz = collapsedIconSize
+        let font = countLabel.font ?? NSFont.monospacedDigitSystemFont(ofSize: countFontSize, weight: .semibold)
+        let labelText = countLabel.stringValue.isEmpty ? "\(count)" : countLabel.stringValue
+        let textW = measuredLabelWidth(for: countLabel, fallbackText: labelText, font: font)
+        return max(capH, 6 + iconSz + 4 + textW + 6)
     }
 
     private func targetMorphRect(expanded: Bool) -> NSRect {
         let w = bounds.width
         let h = bounds.height
-        let barH = max(buttonSize + 4, bottomBarHeight)
-        let collapsedY = max(2, (barH - buttonSize) * 0.5)
+        let capH = capsuleHeight
+        let colY = collapsedY
         if !expanded {
             let cw = collapsedWidth(for: displayedEntries.count)
             return NSRect(
                 x: max(cornerMargin, w - cw - cornerMargin),
-                y: collapsedY,
+                y: colY,
                 width: cw,
-                height: buttonSize
+                height: capH
             )
         }
+        let barH = max(capH + 2, bottomBarHeight)
         let maxAvailW = max(120, w - cornerMargin * 2)
         let maxAvailH = max(120, h - barH * 2 - 12)
         let targetW = min(max(240, w * 0.5), maxAvailW)
@@ -604,46 +678,55 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         }
         return NSRect(
             x: max(cornerMargin, w - targetW - cornerMargin),
-            y: collapsedY,
+            y: max(2, colY),
             width: targetW,
             height: targetH
         )
     }
 
     private func layoutOriginCapsule(relativeTo morphRect: NSRect) {
-        guard let confirmed = snapshot.confirmedCurrent else {
+        guard !isExpanded, !isAnimatingMorph, let confirmed = snapshot.confirmedCurrent else {
             originOverlayView.isHidden = true
             originGlassView.isHidden = true
             return
         }
-        let barH = max(buttonSize + 4, bottomBarHeight)
-        let collapsedY = max(2, (barH - buttonSize) * 0.5)
+        let capH = capsuleHeight
+        let colY = collapsedY
+        let iconSz = collapsedIconSize
         let maxRight = morphRect.minX - capsuleSpacing
         let availW = max(0, maxRight - cornerMargin)
-        if availW < buttonSize {
+        if availW < capH {
             originOverlayView.isHidden = true
             originGlassView.isHidden = true
             return
         }
         originOverlayView.isHidden = false
-        let font = originLabel.font ?? NSFont.systemFont(ofSize: 11, weight: .medium)
-        let textW = ceil((originLabel.stringValue as NSString).size(withAttributes: [.font: font]).width)
-        let idealW = min(originMaxWidth, 8 + 14 + 5 + textW + 12)
-        let finalW = min(availW, max(buttonSize, idealW))
-        let iconOnly = finalW < 56
-        let pillFrame = NSRect(x: max(cornerMargin, maxRight - finalW), y: collapsedY, width: finalW, height: buttonSize)
+        let font = originLabel.font ?? NSFont.systemFont(ofSize: originFontSize, weight: .medium)
+        let textW = measuredLabelWidth(for: originLabel, fallbackText: originLabel.stringValue, font: font)
+        let idealW = 6 + iconSz + 4 + textW + 6
+        let finalW = min(availW, max(capH, idealW))
+        let iconOnly = finalW < (iconSz + 36)
+        let pillFrame = NSRect(x: max(cornerMargin, maxRight - finalW), y: colY, width: finalW, height: capH)
         originOverlayView.frame = pillFrame
         originGlassView.frame = pillFrame
+        originGlassView.cornerRadius = capH * 0.5
         originFallbackView.frame = originGlassView.bounds
-        originFallbackView.layer?.cornerRadius = buttonSize * 0.5
+        originFallbackView.layer?.cornerRadius = capH * 0.5
         originButton.frame = originOverlayView.bounds
 
         if iconOnly {
-            originIconView.frame = NSRect(x: (finalW - 14) * 0.5, y: (buttonSize - 14) * 0.5, width: 14, height: 14)
+            originIconView.frame = NSRect(x: (finalW - iconSz) * 0.5, y: floor((capH - iconSz) * 0.5), width: iconSz, height: iconSz)
             originLabel.isHidden = true
         } else {
-            originIconView.frame = NSRect(x: 8, y: (buttonSize - 14) * 0.5, width: 14, height: 14)
-            originLabel.frame = NSRect(x: 26, y: (buttonSize - 15) * 0.5, width: max(8, finalW - 34), height: 15)
+            originIconView.frame = NSRect(x: 6, y: floor((capH - iconSz) * 0.5), width: iconSz, height: iconSz)
+            let labelH = min(capH, ceil(originLabel.intrinsicContentSize.height))
+            let labelX = 6 + iconSz + 4
+            originLabel.frame = NSRect(
+                x: labelX,
+                y: floor((capH - labelH) * 0.5),
+                width: max(8, finalW - labelX - 6),
+                height: labelH
+            )
             originLabel.isHidden = false
         }
         _ = confirmed
@@ -652,21 +735,34 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     }
 
     private func layoutMorphSubviews(in rect: NSRect) {
+        let capH = capsuleHeight
+        let iconSz = collapsedIconSize
         reduceTransparencyFallbackView.frame = rect
-        reduceTransparencyFallbackView.layer?.cornerRadius = isExpanded ? 14 : buttonSize * 0.5
+        reduceTransparencyFallbackView.layer?.cornerRadius = isExpanded ? 14 : capH * 0.5
 
         let collapsedRect = targetMorphRect(expanded: false)
         collapsedOverlayView.frame = collapsedRect
-        toggleButton.frame = NSRect(x: 0, y: 0, width: collapsedRect.width, height: buttonSize)
+        toggleButton.frame = NSRect(x: 0, y: 0, width: collapsedRect.width, height: capH)
         if snapshot.owner == .remoteEngine || displayedEntries.isEmpty {
-            toggleIconView.frame = NSRect(x: max(0, (collapsedRect.width - 14) * 0.5), y: (buttonSize - 14) * 0.5, width: 14, height: 14)
+            toggleIconView.frame = NSRect(
+                x: max(0, (collapsedRect.width - iconSz) * 0.5),
+                y: floor((capH - iconSz) * 0.5),
+                width: iconSz,
+                height: iconSz
+            )
             countLabel.isHidden = true
         } else {
-            let cw = collapsedWidth(for: displayedEntries.count)
-            let countW = max(14, cw - buttonSize - 4)
+            let countX = 6 + iconSz + 4
+            let countW = max(10, collapsedRect.width - countX - 6)
             if !isExpanded {
-                toggleIconView.frame = NSRect(x: 7, y: (buttonSize - 14) * 0.5, width: 14, height: 14)
-                countLabel.frame = NSRect(x: buttonSize - 1, y: (buttonSize - 14) * 0.5, width: countW, height: 14)
+                toggleIconView.frame = NSRect(x: 6, y: floor((capH - iconSz) * 0.5), width: iconSz, height: iconSz)
+                let labelH = min(capH, ceil(countLabel.intrinsicContentSize.height))
+                countLabel.frame = NSRect(
+                    x: countX,
+                    y: floor((capH - labelH) * 0.5),
+                    width: countW,
+                    height: labelH
+                )
                 countLabel.isHidden = false
             } else {
                 countLabel.isHidden = true
@@ -738,6 +834,9 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
             installOutsideClickMonitor()
             expandedContentView.isHidden = false
             collapsedOverlayView.isHidden = true
+            originOverlayView.isHidden = true
+            originGlassView.isHidden = true
+            isOriginHovered = false
             toastGlassView.isHidden = true
             morphGlassView.isHidden = false
             morphGlassView.style = .regular
@@ -752,7 +851,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         }
 
         let targetFrame = targetMorphRect(expanded: expanded)
-        let targetRadius: CGFloat = expanded ? 14 : buttonSize * 0.5
+        let targetRadius: CGFloat = expanded ? 14 : capsuleHeight * 0.5
         let key = TransitionKey(owner: motionOwnerID, channel: "queueDock")
         let ticket = MotionCoordinator.shared.beginTransition(for: key, category: .stageGeometry)
 
@@ -762,6 +861,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
             morphGlassView.cornerRadius = targetRadius
             expandedContentView.alphaValue = expanded ? 1.0 : 0.0
             expandedContentView.isHidden = !expanded
+            layoutOriginCapsule(relativeTo: targetFrame)
             layoutMorphSubviews(in: morphGlassView.bounds)
             _ = MotionCoordinator.shared.complete(ticket)
             return
@@ -787,6 +887,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
                 guard let self, committed else { return }
                 self.isAnimatingMorph = false
                 self.expandedContentView.isHidden = !self.isExpanded
+                self.layoutOriginCapsule(relativeTo: self.morphGlassView.frame)
                 self.layoutMorphSubviews(in: self.morphGlassView.bounds)
             }
         )
@@ -799,6 +900,8 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         originPopoverController?.dismiss(returnFocus: false)
         MotionCoordinator.shared.cancelAll(owner: motionOwnerID)
         interactionMode = .collapsed
+        isOriginHovered = false
+        originGlassView.isHidden = true
         if isExpanded {
             isExpanded = false
             isCollapsedHovered = false
@@ -866,7 +969,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     }
 
     private func updateOriginGlassVisibility() {
-        let shouldShow = (snapshot.confirmedCurrent != nil) && !originOverlayView.isHidden && (isOriginHovered || interactionMode == .originOpen)
+        let shouldShow = !isExpanded && !isAnimatingMorph && (snapshot.confirmedCurrent != nil) && !originOverlayView.isHidden && (isOriginHovered || interactionMode == .originOpen)
         originGlassView.isHidden = !shouldShow
     }
 
@@ -1053,7 +1156,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
             } completionHandler: { [weak self] in
                 Task { @MainActor in
                     guard let self, self.originAnimationGeneration == expectedAnimGen else { return }
-                    let symCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+                    let symCfg = NSImage.SymbolConfiguration(pointSize: max(8.5, self.collapsedIconSize - 1.5), weight: .semibold)
                     self.originIconView.image = NSImage(systemSymbolName: symName, accessibilityDescription: displayTitle)?.withSymbolConfiguration(symCfg)
                     self.originLabel.stringValue = displayTitle
                     self.needsLayout = true
@@ -1065,7 +1168,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
                 }
             }
         } else {
-            let symCfg = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            let symCfg = NSImage.SymbolConfiguration(pointSize: max(8.5, collapsedIconSize - 1.5), weight: .semibold)
             self.originIconView.image = NSImage(systemSymbolName: symName, accessibilityDescription: displayTitle)?.withSymbolConfiguration(symCfg)
             self.originLabel.stringValue = displayTitle
             self.needsLayout = true
@@ -1204,7 +1307,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     private func updateQueueCountBadge(previousCount: Int, newCount: Int) {
         let isRemote = (snapshot.owner == .remoteEngine)
         let symName = isRemote ? "dot.radiowaves.left.and.right" : "music.note.list"
-        let symCfg = NSImage.SymbolConfiguration(pointSize: 12.0, weight: .semibold)
+        let symCfg = NSImage.SymbolConfiguration(pointSize: max(8.5, collapsedIconSize - 1.5), weight: .semibold)
         toggleIconView.image = NSImage(systemSymbolName: symName, accessibilityDescription: isRemote ? "电台会话" : "播放队列")?.withSymbolConfiguration(symCfg)
 
         if isRemote {
@@ -1224,6 +1327,7 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
         if !isExpanded && !isAnimatingMorph {
             morphGlassView.frame = targetMorphRect(expanded: false)
             layoutMorphSubviews(in: morphGlassView.bounds)
+            layoutOriginCapsule(relativeTo: morphGlassView.frame)
         }
 
         let added = newCount - previousCount
@@ -1467,14 +1571,24 @@ public final class LiquidFusionQueueDockView: NSView, NSTableViewDataSource, NST
     private func layoutToast() {
         guard !toastGlassView.isHidden else { return }
         let maxW = max(120, bounds.width - cornerMargin * 2)
-        let textW = ceil(toastLabel.intrinsicContentSize.width) + 22
+        let font = toastLabel.font ?? NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        let textW = measuredLabelWidth(for: toastLabel, fallbackText: toastLabel.stringValue, font: font) + 20
         let toastW = min(maxW, max(96, textW))
         let toastH: CGFloat = 26
-        let barH = max(buttonSize + 4, bottomBarHeight)
+        let barH = max(capsuleHeight + 2, bottomBarHeight)
         let toastY = max(barH + 6, morphGlassView.frame.maxY + 6)
         let toastX = max(cornerMargin, bounds.width - toastW - cornerMargin)
         toastGlassView.frame = NSRect(x: toastX, y: toastY, width: toastW, height: toastH)
-        toastFallbackView.frame = toastGlassView.bounds
+        toastContentView.frame = toastGlassView.bounds
+        toastFallbackView.frame = toastContentView.bounds
+        let labelH = min(toastH, ceil(toastLabel.intrinsicContentSize.height))
+        let padX: CGFloat = 10
+        toastLabel.frame = NSRect(
+            x: padX,
+            y: floor((toastH - labelH) * 0.5),
+            width: max(20, toastW - padX * 2),
+            height: labelH
+        )
     }
 
     private func updateToolbarAndStatus() {

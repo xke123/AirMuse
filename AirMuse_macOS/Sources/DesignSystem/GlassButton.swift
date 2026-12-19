@@ -58,6 +58,19 @@ open class GlassButton: NSControl {
         }
     }
 
+    /// When false, `isHighlightedState` brightens the icon tint without drawing a persistent circular backdrop.
+    public var showHighlightBackdrop: Bool = true {
+        didSet {
+            guard oldValue != showHighlightBackdrop else { return }
+            updateVisualState(animated: false)
+        }
+    }
+
+    /// Read-only visibility state of the hover/highlight backdrop layer.
+    public var isHoverBackdropVisible: Bool {
+        hoverBackdropLayer.opacity > 0.01
+    }
+
     public var enableLiquidGlassHover: Bool = false {
         didSet {
             liquidOverlay.isHidden = !(enableLiquidGlassHover || enablePersistentLiquidGlass)
@@ -594,7 +607,7 @@ open class GlassButton: NSControl {
         let glassActive = liquidOverlay.isGlassEffectActiveForContent
         let showBackdrop = (buttonStyle == .glassBar || !glassActive)
             && isEnabled
-            && (isPressed || isHovered || isHighlightedState || isKeyboardFocused)
+            && (isPressed || isHovered || isKeyboardFocused || (isHighlightedState && showHighlightBackdrop))
         let targetBackdropOpacity: Float = showBackdrop ? 1.0 : 0.0
         if isPressed {
             hoverBackdropLayer.backgroundColor = NSColor(white: 1.0, alpha: 0.26).cgColor
@@ -602,7 +615,7 @@ open class GlassButton: NSControl {
         } else if isHovered || isKeyboardFocused {
             hoverBackdropLayer.backgroundColor = NSColor(white: 1.0, alpha: 0.17).cgColor
             hoverBackdropLayer.borderColor = NSColor(white: 1.0, alpha: 0.26).cgColor
-        } else if isHighlightedState {
+        } else if isHighlightedState && showHighlightBackdrop {
             hoverBackdropLayer.backgroundColor = NSColor(white: 1.0, alpha: 0.11).cgColor
             hoverBackdropLayer.borderColor = NSColor(white: 1.0, alpha: 0.18).cgColor
         } else {

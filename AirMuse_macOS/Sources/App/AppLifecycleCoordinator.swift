@@ -143,7 +143,7 @@ public final class AppLifecycleCoordinator {
     /// Restores the single main stage window without reviving auxiliary windows or resetting playback/modes.
     public func restoreStage() {
         NSApp.activate(ignoringOtherApps: true)
-        stageController?.showAndFocus()
+        stageController?.showAndFocus(playLaunchAnimation: true)
     }
 
     // MARK: - Shutdown
@@ -284,6 +284,22 @@ public final class AppLifecycleCoordinator {
                         isPending: resState.favorite.isPending,
                         isEnabled: true
                     )
+                }
+            }
+        }
+        libCtrl.onCapabilitiesChanged = { [weak playerCtrl, weak libCtrl, weak store = self.store] in
+            Task { @MainActor in
+                guard let playerCtrl, let libCtrl, let store else { return }
+                let pbState = await store.state
+                if let track = pbState.currentTrack {
+                    let status = libCtrl.currentFavoriteStatus(for: track)
+                    playerCtrl.updateFavoriteState(
+                        isFavorited: status.isFavorited,
+                        isPending: status.isPending,
+                        isEnabled: status.isEnabled
+                    )
+                } else {
+                    playerCtrl.updateFavoriteState(isFavorited: nil, isPending: false, isEnabled: false)
                 }
             }
         }
