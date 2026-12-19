@@ -1058,6 +1058,9 @@ open class LibraryContentView: NSView {
     public var onDetailContextMenuRequested: (([MusicTrack]) -> NSMenu?)?
     public var onDetailMediaAction: (([MusicTrack], MediaAction) -> Void)?
     public var onReachedBottom: (() -> Void)?
+    public var onSectionActionClicked: (() -> Void)?
+    public var onFilterMenuClicked: ((NSView) -> Void)?
+    public var onFooterActionClicked: (() -> Void)?
 
     public private(set) var is2Col: Bool = true
     public private(set) var columnCountOverride: Int? = nil
@@ -1070,7 +1073,12 @@ open class LibraryContentView: NSView {
         }
     }
 
+    private let sectionHeaderView = SectionHeaderBarView()
     private let titleLabel = NSTextField(labelWithString: "为你推荐")
+    private let filterMenuButton = SectionActionCapsuleButton()
+    private let sectionActionButton = SectionActionCapsuleButton()
+    private let footerActionWrap = NSView()
+    private let footerActionButton = SectionActionCapsuleButton()
     private let scrollView = NSScrollView()
     private let stackView = FlippedStackView()
     private let loadingIndicator = NSProgressIndicator()
@@ -1078,8 +1086,11 @@ open class LibraryContentView: NSView {
     private let detailOverlay = DetailOverlayView()
 
     private let contentMotionID = "LibraryContentView-\(UUID().uuidString)"
-    private var titleWidthConstraint: NSLayoutConstraint?
-    private var titleHeightConstraint: NSLayoutConstraint?
+    private var headerWidthConstraint: NSLayoutConstraint?
+    private var headerHeightConstraint: NSLayoutConstraint?
+    private var footerWidthConstraint: NSLayoutConstraint?
+    private var footerHeightConstraint: NSLayoutConstraint?
+    private var currentFooterActionTitle: String?
     private var currentItems: [MediaCardItem] = []
     private var currentDetailTracks: [MusicTrack] = []
 
@@ -1109,7 +1120,25 @@ open class LibraryContentView: NSView {
 
         titleLabel.font = NSFont.systemFont(ofSize: 16.5, weight: .bold)
         titleLabel.textColor = DesignTokens.Colors.primaryText
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.lineBreakMode = .byTruncatingTail
+
+        filterMenuButton.isHidden = true
+        filterMenuButton.onClick = { [weak self] in
+            guard let self else { return }
+            self.onFilterMenuClicked?(self.filterMenuButton)
+        }
+        sectionActionButton.isHidden = true
+        sectionActionButton.onClick = { [weak self] in
+            self?.onSectionActionClicked?()
+        }
+        sectionHeaderView.translatesAutoresizingMaskIntoConstraints = false
+        sectionHeaderView.configure(titleLabel: titleLabel, filterButton: filterMenuButton, actionButton: sectionActionButton)
+
+        footerActionWrap.translatesAutoresizingMaskIntoConstraints = false
+        footerActionButton.onClick = { [weak self] in
+            self?.onFooterActionClicked?()
+        }
+        footerActionWrap.addSubview(footerActionButton)
 
         // Use FlippedClipView so content always pins to top!
         let clip = FlippedClipView()
@@ -1195,6 +1224,41 @@ open class LibraryContentView: NSView {
 
     public func setTitle(_ title: String) {
         titleLabel.stringValue = title
+        sectionHeaderView.needsLayout = true
+    }
+
+    public func setSectionAction(title: String?, symbolName: String? = nil, leadingSymbol: Bool = false) {
+        if let title, !title.isEmpty {
+            sectionActionButton.configure(title: title, symbolName: symbolName, leadingSymbol: leadingSymbol)
+            sectionActionButton.isHidden = false
+        } else {
+            sectionActionButton.isHidden = true
+        }
+        sectionHeaderView.needsLayout = true
+    }
+
+    public func setFilterMenu(title: String?) {
+        if let title, !title.isEmpty {
+            filterMenuButton.configure(title: title, symbolName: "chevron.down", leadingSymbol: false)
+            filterMenuButton.isHidden = false
+        } else {
+            filterMenuButton.isHidden = true
+        }
+        sectionHeaderView.needsLayout = true
+    }
+
+    public var isFilterMenuVisible: Bool {
+        !filterMenuButton.isHidden
+    }
+
+    public func setFooterAction(title: String?) {
+        currentFooterActionTitle = (title?.isEmpty == false) ? title : nil
+        if let title = currentFooterActionTitle {
+            footerActionButton.configure(title: title, symbolName: "chevron.right", leadingSymbol: false)
+            footerActionButton.isHidden = false
+        } else {
+            footerActionButton.isHidden = true
+        }
     }
 
     public func setLoading(_ loading: Bool) {
@@ -1258,19 +1322,19 @@ open class LibraryContentView: NSView {
         }
 
         let headerWidth = max(100, bounds.width - 14)
-        if let titleWidthConstraint {
-            titleWidthConstraint.constant = headerWidth
+        if let headerWidthConstraint {
+            headerWidthConstraint.constant = headerWidth
         } else {
-            let w = titleLabel.widthAnchor.constraint(equalToConstant: headerWidth)
+            let w = sectionHeaderView.widthAnchor.constraint(equalToConstant: headerWidth)
             w.isActive = true
-            titleWidthConstraint = w
+            headerWidthConstraint = w
         }
-        if titleHeightConstraint == nil {
-            let h = titleLabel.heightAnchor.constraint(equalToConstant: 24)
+        if headerHeightConstraint == nil {
+            let h = sectionHeaderView.heightAnchor.constraint(equalToConstant: 26)
             h.isActive = true
-            titleHeightConstraint = h
+            headerHeightConstraint = h
         }
-        stackView.addArrangedSubview(titleLabel)
+        stackView.addArrangedSubview(sectionHeaderView)
 
         AppLogger.shared.log(
             category: .render,
@@ -1334,6 +1398,25 @@ open class LibraryContentView: NSView {
                 stackView.addArrangedSubview(row)
             }
         }
+
+        if let footerTitle = currentFooterActionTitle, !items.isEmpty {
+            footerActionButton.configure(title: footerTitle, symbolName: "chevron.right", leadingSymbol: false)
+            let fw = min(availableWidth - 16, max(120, footerActionButton.idealWidth))
+            footerActionButton.frame = NSRect(x: floor((availableWidth - fw) * 0.5), y: 4, width: fw, height: 24)
+            if let footerWidthConstraint {
+                footerWidthConstraint.constant = availableWidth
+            } else {
+                let w = footerActionWrap.widthAnchor.constraint(equalToConstant: availableWidth)
+                w.isActive = true
+                footerWidthConstraint = w
+            }
+            if footerHeightConstraint == nil {
+                let h = footerActionWrap.heightAnchor.constraint(equalToConstant: 32)
+                h.isActive = true
+                footerHeightConstraint = h
+            }
+            stackView.addArrangedSubview(footerActionWrap)
+        }
     }
 
     public func displayTracks(_ tracks: [MusicTrack]) {
@@ -1389,5 +1472,155 @@ open class LibraryContentView: NSView {
     public func hideDetail() {
         detailOverlay.stopTitleMarquee()
         detailOverlay.isHidden = true
+    }
+}
+
+// MARK: - SectionHeaderBarView & SectionActionCapsuleButton
+
+@MainActor
+private final class SectionHeaderBarView: NSView {
+    override var isFlipped: Bool { true }
+    private weak var titleLabel: NSTextField?
+    private weak var filterButton: SectionActionCapsuleButton?
+    private weak var actionButton: SectionActionCapsuleButton?
+
+    func configure(titleLabel: NSTextField, filterButton: SectionActionCapsuleButton, actionButton: SectionActionCapsuleButton) {
+        self.titleLabel = titleLabel
+        self.filterButton = filterButton
+        self.actionButton = actionButton
+        addSubview(titleLabel)
+        addSubview(filterButton)
+        addSubview(actionButton)
+    }
+
+    override func layout() {
+        super.layout()
+        guard let titleLabel, let filterButton, let actionButton else { return }
+        let w = bounds.width
+        let h = bounds.height
+        let btnH: CGFloat = 22
+        var rightEdge = w
+
+        if !actionButton.isHidden {
+            let btnW = min(max(52, actionButton.idealWidth), w * 0.42)
+            actionButton.frame = NSRect(x: rightEdge - btnW, y: floor((h - btnH) * 0.5), width: btnW, height: btnH)
+            rightEdge = actionButton.frame.minX - 6
+        }
+        if !filterButton.isHidden {
+            let btnW = min(max(56, filterButton.idealWidth), w * 0.45)
+            filterButton.frame = NSRect(x: rightEdge - btnW, y: floor((h - btnH) * 0.5), width: btnW, height: btnH)
+            rightEdge = filterButton.frame.minX - 6
+        }
+        let titleW = (rightEdge < w) ? max(40, rightEdge - 2) : max(40, w)
+        titleLabel.frame = NSRect(x: 0, y: floor((h - 22) * 0.5), width: titleW, height: 22)
+    }
+}
+
+@MainActor
+private final class SectionActionCapsuleButton: NSView {
+    override var isFlipped: Bool { true }
+    var onClick: (() -> Void)?
+
+    private var titleText: String = ""
+    private var symbolName: String?
+    private var leadingSymbol: Bool = false
+    private let font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    private var trackingArea: NSTrackingArea?
+    private var isHovered: Bool = false {
+        didSet {
+            guard oldValue != isHovered else { return }
+            needsDisplay = true
+        }
+    }
+
+    var idealWidth: CGFloat {
+        let tw = ceil((titleText as NSString).size(withAttributes: [.font: font]).width)
+        let symBonus: CGFloat = (symbolName != nil) ? 14 : 0
+        return tw + symBonus + 18
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(title: String, symbolName: String?, leadingSymbol: Bool) {
+        self.titleText = title
+        self.symbolName = symbolName
+        self.leadingSymbol = leadingSymbol
+        needsDisplay = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.height * 0.5
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: r, yRadius: r)
+        NSColor(white: 1.0, alpha: isHovered ? 0.18 : 0.10).setFill()
+        path.fill()
+        NSColor(white: 1.0, alpha: isHovered ? 0.24 : 0.12).setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+
+        let textColor = NSColor(white: isHovered ? 1.0 : 0.90, alpha: 1.0)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
+        let str = NSAttributedString(string: titleText, attributes: attrs)
+        let strSize = str.size()
+
+        var symImg: NSImage?
+        if let symbolName {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 9.0, weight: .semibold)
+            symImg = NSImage(systemSymbolName: symbolName, accessibilityDescription: titleText)?.withSymbolConfiguration(cfg)
+        }
+        let symSize: CGFloat = symImg != nil ? 10 : 0
+        let gap: CGFloat = symImg != nil ? 4 : 0
+        let totalW = strSize.width + symSize + gap
+        var x = max(6, (bounds.width - totalW) * 0.5)
+
+        if leadingSymbol, let symImg {
+            let tint = (symbolName == "play.fill")
+                ? NSColor(calibratedRed: 0.35, green: 0.65, blue: 1.0, alpha: 1.0)
+                : textColor
+            let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
+            drawTintedSymbol(symImg, in: rect, color: tint)
+            x += symSize + gap
+        }
+
+        str.draw(at: NSPoint(x: x, y: (bounds.height - strSize.height) * 0.5))
+        x += strSize.width + gap
+
+        if !leadingSymbol, let symImg {
+            let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
+            drawTintedSymbol(symImg, in: rect, color: textColor.withAlphaComponent(0.8))
+        }
+    }
+
+    private func drawTintedSymbol(_ image: NSImage, in rect: NSRect, color: NSColor) {
+        let tinted = image.copy() as! NSImage
+        tinted.lockFocus()
+        color.set()
+        NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
+        tinted.unlockFocus()
+        tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
     }
 }

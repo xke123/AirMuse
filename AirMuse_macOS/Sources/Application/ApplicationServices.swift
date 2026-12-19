@@ -106,6 +106,15 @@ public final class BrowseService {
         return (expectedGen, page)
     }
 
+    public func fetchNextBrowsePage(cursor: PageCursor) async throws -> BrowsePageModel {
+        let adapter = try await registry.activate(providerID: cursor.providerID)
+        guard let browseProvider = adapter.browseProvider else {
+            throw CoreError.unsupported("Provider \(cursor.providerID.rawValue) does not support browse pagination")
+        }
+        let session = await registry.sessionContext(for: cursor.providerID)
+        return try await browseProvider.fetchNextBrowsePage(cursor: cursor, session: session)
+    }
+
     public func fetchSectionPage(cursor: PageCursor) async throws -> BrowseSectionModel {
         let adapter = try await registry.activate(providerID: cursor.providerID)
         guard let browseProvider = adapter.browseProvider else {

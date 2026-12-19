@@ -54,26 +54,39 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
             switch tabID {
             case "home":
                 let data = try await client.browse(browseId: "FEmusic_home")
-                let sections = YouTubeMusicInnerTubeParser.parseBrowseSections(
+                return YouTubeMusicInnerTubeParser.parseBrowsePage(
                     data: data,
+                    route: route,
                     scope: scope,
                     routeFingerprint: "tab:home",
-                    fallbackSectionTitle: "为你推荐"
+                    fallbackSectionTitle: "为你推荐",
+                    defaultTabID: "home",
+                    pageTitle: "首页"
                 )
-                return BrowsePageModel(route: route, title: "主页", sections: sections)
 
             case "explore", "browse":
                 async let exploreDataTask = client.browse(browseId: "FEmusic_explore")
                 async let chartsDataTask = client.browse(browseId: "FEmusic_charts")
 
                 var sections: [BrowseSectionModel] = []
+                var chips: [BrowseChipModel] = []
+                var nextPageCursor: PageCursor?
                 if let exploreData = try? await exploreDataTask {
-                    sections.append(contentsOf: YouTubeMusicInnerTubeParser.parseBrowseSections(
+                    let explorePage = YouTubeMusicInnerTubeParser.parseBrowsePage(
                         data: exploreData,
+                        route: route,
                         scope: scope,
                         routeFingerprint: "tab:explore",
-                        fallbackSectionTitle: "探索"
-                    ))
+                        fallbackSectionTitle: "探索",
+                        defaultTabID: "explore",
+                        pageTitle: "探索"
+                    )
+                    sections.append(contentsOf: explorePage.sections)
+                    chips = explorePage.chips
+                    nextPageCursor = explorePage.nextPageCursor
+                }
+                if chips.isEmpty {
+                    chips = Self.defaultExploreChips(scope: scope)
                 }
                 if let chartsData = try? await chartsDataTask {
                     let existingTitles = Set(sections.map(\.title))
@@ -87,7 +100,13 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
                         sections.append(sec)
                     }
                 }
-                return BrowsePageModel(route: route, title: "探索", sections: sections)
+                return BrowsePageModel(
+                    route: route,
+                    title: "探索",
+                    sections: sections,
+                    chips: chips,
+                    nextPageCursor: nextPageCursor
+                )
 
             case "library":
                 let libScope: ResourceScope = scope.isLibrary
@@ -117,11 +136,102 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
                 let combined = await (
                     likedMusicTask + playlistsTask + songsTask + albumsTask + artistsTask + subsTask + historyTask
                 )
-                return BrowsePageModel(route: route, title: "媒体库", sections: combined)
+                let libChips = Self.defaultLibraryChips(scope: libScope)
+                return BrowsePageModel(route: route, title: "媒体库", sections: combined, chips: libChips)
 
             default:
                 throw CoreError.unsupported("Unknown YouTube Music tab: \(tabID)")
             }
+
+        case .chip(let tabID, let browseID, let params, let title):
+            let effectiveScope: ResourceScope = (tabID == "library")
+                ? (scope.isLibrary ? scope : .library(accountID: session?.accountID ?? "", region: session?.storefront))
+                : scope
+            let isCharts = (browseID == "FEmusic_charts")
+            let data = try await client.browse(
+                browseId: browseID,
+                params: isCharts ? nil : params,
+                formData: isCharts ? ["selectedValues": ["TW"]] : nil,
+                glOverride: isCharts ? "TW" : nil
+            )
+            let fp = "chip:\(tabID):\(browseID):\(isCharts ? "TW" : (params ?? title))"
+            var page = YouTubeMusicInnerTubeParser.parseBrowsePage(
+                data: data,
+                route: route,
+                scope: effectiveScope,
+                routeFingerprint: fp,
+                fallbackSectionTitle: title,
+                defaultTabID: tabID,
+                pageTitle: title
+            )
+            if isCharts {
+                let defaultCode = "TW"
+                let baseMenu = page.filterMenu ?? Self.defaultChartCountriesMenu(selectedCode: defaultCode, tabID: tabID, browseID: browseID, scope: effectiveScope)
+                let matchedOption = baseMenu.options.first { opt in
+                    opt.id.uppercased() == defaultCode
+                        || opt.title.contains("台湾")
+                        || opt.title.contains("台灣")
+                        || opt.title.lowercased().contains("taiwan")
+                }
+                let normalizedTitle = matchedOption?.title ?? "台湾"
+                let normalizedMenu = BrowseFilterMenuModel(
+                    title: normalizedTitle,
+                    options: baseMenu.options.map { opt in
+                        let isMatch = (matchedOption != nil) ? (opt.id == matchedOption?.id) : (opt.id.uppercased() == defaultCode)
+                        return BrowseFilterOption(id: opt.id, title: opt.title, isSelected: isMatch, route: opt.route)
+                    }
+                )
+                page = BrowsePageModel(route: page.route, title: page.title, sections: page.sections, chips: page.chips, nextPageCursor: page.nextPageCursor, filterMenu: normalizedMenu)
+            }
+            return page
+
+        case .chartCountry(let tabID, let browseID, let countryCode, let title):
+            let data: Data
+            if countryCode.count == 2 {
+                let upper = countryCode.uppercased()
+                data = try await client.browse(
+                    browseId: browseID,
+                    params: nil,
+                    formData: ["selectedValues": [upper]],
+                    glOverride: upper == "ZZ" ? nil : upper
+                )
+            } else {
+                data = try await client.browseContinuation(countryCode)
+            }
+            let fp = "chart:\(tabID):\(browseID):\(countryCode)"
+            var page = YouTubeMusicInnerTubeParser.parseBrowsePage(
+                data: data,
+                route: route,
+                scope: scope,
+                routeFingerprint: fp,
+                fallbackSectionTitle: title,
+                defaultTabID: tabID,
+                pageTitle: title
+            )
+            let menu = page.filterMenu ?? Self.defaultChartCountriesMenu(selectedCode: countryCode, tabID: tabID, browseID: browseID, scope: scope)
+            let normalizedTitle = menu.options.first(where: { $0.id == countryCode || $0.title == title })?.title ?? title
+            let normalizedMenu = BrowseFilterMenuModel(
+                title: normalizedTitle,
+                options: menu.options.map { opt in
+                    let isMatch = (opt.id == countryCode || opt.title == title)
+                    return BrowseFilterOption(id: opt.id, title: opt.title, isSelected: isMatch, route: opt.route)
+                }
+            )
+            page = BrowsePageModel(route: page.route, title: page.title, sections: page.sections, chips: page.chips, nextPageCursor: page.nextPageCursor, filterMenu: normalizedMenu)
+            return page
+
+        case .browseTarget(let browseID, let params, let title):
+            let data = try await client.browse(browseId: browseID, params: params)
+            let fp = "target:\(browseID):\(params ?? "")"
+            return YouTubeMusicInnerTubeParser.parseBrowsePage(
+                data: data,
+                route: route,
+                scope: scope,
+                routeFingerprint: fp,
+                fallbackSectionTitle: title,
+                defaultTabID: "home",
+                pageTitle: title
+            )
 
         case .search(let query, let scopeStr):
             let params: String? = (scopeStr == "library") ? "EgeKAQQoAEAB" : nil
@@ -134,10 +244,96 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
             return BrowsePageModel(route: route, title: "搜索: \(query)", sections: sections)
 
         case .section(let id, let title):
-            return BrowsePageModel(route: route, title: title ?? id, sections: [])
+            let parts = id.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let browseID = parts.first ?? id
+            let params = parts.count > 1 ? parts[1] : nil
+            let data = try await client.browse(browseId: browseID, params: params)
+            return YouTubeMusicInnerTubeParser.parseBrowsePage(
+                data: data,
+                route: route,
+                scope: scope,
+                routeFingerprint: "section:\(id)",
+                fallbackSectionTitle: title ?? id,
+                defaultTabID: "explore",
+                pageTitle: title ?? id
+            )
 
         case .detail(let identity):
             return BrowsePageModel(route: route, title: identity.opaqueID, sections: [])
+        }
+    }
+
+    private static func defaultChartCountriesMenu(
+        selectedCode: String,
+        tabID: String,
+        browseID: String,
+        scope: ResourceScope
+    ) -> BrowseFilterMenuModel {
+        let countries: [(String, String)] = [
+            ("ZZ", "全球"),
+            ("US", "美国"),
+            ("JP", "日本"),
+            ("KR", "韩国"),
+            ("TW", "台湾"),
+            ("HK", "香港"),
+            ("GB", "英国"),
+            ("SG", "新加坡"),
+            ("CA", "加拿大"),
+            ("AU", "澳大利亚"),
+            ("DE", "德国"),
+            ("FR", "法国")
+        ]
+        let normalized = countries.contains(where: { $0.0 == selectedCode.uppercased() }) ? selectedCode.uppercased() : "TW"
+        let options = countries.map { code, name in
+            BrowseFilterOption(
+                id: code,
+                title: name,
+                isSelected: code == normalized,
+                route: BrowseRoute(providerID: .youtubeMusic, scope: scope, kind: .chartCountry(tabID: tabID, browseID: browseID, countryCode: code, title: name))
+            )
+        }
+        let currentTitle = countries.first(where: { $0.0 == normalized })?.1 ?? "全球"
+        return BrowseFilterMenuModel(title: currentTitle, options: options)
+    }
+
+    private static func defaultExploreChips(scope: ResourceScope) -> [BrowseChipModel] {
+        let entries: [(String, String)] = [
+            ("新发行", "FEmusic_new_releases"),
+            ("排行榜", "FEmusic_charts"),
+            ("心情与流派", "FEmusic_moods_and_genres"),
+            ("播客", "FEmusic_podcasts")
+        ]
+        let deselect = BrowseRoute(providerID: .youtubeMusic, scope: scope, kind: .tab(id: "explore"))
+        return entries.map { title, browseID in
+            BrowseChipModel(
+                id: "explore:\(browseID)",
+                title: title,
+                isSelected: false,
+                route: BrowseRoute(providerID: .youtubeMusic, scope: scope, kind: .chip(tabID: "explore", browseID: browseID, params: nil, title: title)),
+                deselectRoute: deselect
+            )
+        }
+    }
+
+    private static func defaultLibraryChips(scope: ResourceScope) -> [BrowseChipModel] {
+        let entries: [(String, String)] = [
+            ("喜欢的音乐", "VLLM"),
+            ("歌单", "FEmusic_liked_playlists"),
+            ("歌曲", "FEmusic_liked_videos"),
+            ("专辑", "FEmusic_liked_albums"),
+            ("艺人", "FEmusic_library_corpus_track_artists"),
+            ("订阅", "FEmusic_library_corpus_artists"),
+            ("播放历史", "FEmusic_history")
+        ]
+        let deselect = BrowseRoute(providerID: .youtubeMusic, scope: scope, kind: .tab(id: "library"))
+        return entries.map { title, browseID in
+            BrowseChipModel(
+                id: "library:\(browseID)",
+                title: title,
+                isSelected: false,
+                route: BrowseRoute(providerID: .youtubeMusic, scope: scope, kind: .chip(tabID: "library", browseID: browseID, params: nil, title: title)),
+                deselectRoute: deselect
+            )
         }
     }
 
@@ -160,6 +356,24 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
         let allItems = parsed.flatMap(\.items)
         guard !allItems.isEmpty else { return [] }
         return [BrowseSectionModel(id: key, title: title, items: allItems, nextCursor: parsed.first?.nextCursor)]
+    }
+
+    public func fetchNextBrowsePage(cursor: PageCursor, session: SessionContext?) async throws -> BrowsePageModel {
+        guard cursor.providerID == .youtubeMusic else {
+            throw CoreError.invalidCursor
+        }
+        guard let client = innerTubeClient else {
+            throw CoreError.engineUnavailable("YouTube Music 数据客户端尚未初始化")
+        }
+        let data = try await client.browseContinuation(cursor.opaqueToken)
+        let dummyRoute = BrowseRoute(providerID: .youtubeMusic, scope: cursor.scope, kind: .section(id: cursor.routeFingerprint, title: nil))
+        return YouTubeMusicInnerTubeParser.parseBrowsePage(
+            data: data,
+            route: dummyRoute,
+            scope: cursor.scope,
+            routeFingerprint: cursor.routeFingerprint,
+            fallbackSectionTitle: ""
+        )
     }
 
     public func fetchSectionPage(cursor: PageCursor, session: SessionContext?) async throws -> BrowseSectionModel {

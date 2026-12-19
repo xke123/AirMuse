@@ -607,6 +607,356 @@ struct YouTubeMusicPhase2Tests {
         #expect(YouTubeMusicInnerTubeParser.isVideoOnlySectionTitle("视频") == true)
         #expect(YouTubeMusicInnerTubeParser.isVideoOnlySectionTitle("快速精选") == false)
     }
+
+    @Test("parseBrowsePage extracts secondary chips, section actions, page continuation, and navigation buttons")
+    func parseBrowsePageExtractsChipsActionsAndContinuations() {
+        let json = """
+        {
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [
+                {
+                  "tabRenderer": {
+                    "content": {
+                      "sectionListRenderer": {
+                        "header": {
+                          "chipCloudRenderer": {
+                            "chips": [
+                              {
+                                "chipCloudChipRenderer": {
+                                  "text": { "runs": [ { "text": "专注" } ] },
+                                  "isSelected": false,
+                                  "navigationEndpoint": {
+                                    "browseEndpoint": { "browseId": "FEmusic_home", "params": "ggMPOg1uX1JOQWZFeDlu" }
+                                  },
+                                  "onDeselectedCommand": {
+                                    "browseEndpoint": { "browseId": "FEmusic_home" }
+                                  }
+                                }
+                              },
+                              {
+                                "chipCloudChipRenderer": {
+                                  "text": { "runs": [ { "text": "休闲放松" } ] },
+                                  "isSelected": true,
+                                  "navigationEndpoint": {
+                                    "browseEndpoint": { "browseId": "FEmusic_home", "params": "ggMPOg1uX1JOQWZFeDluRELAX" }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "continuations": [
+                          { "nextContinuationData": { "continuation": "page_next_tok_1" } }
+                        ],
+                        "contents": [
+                          {
+                            "musicCarouselShelfRenderer": {
+                              "header": {
+                                "musicCarouselShelfBasicHeaderRenderer": {
+                                  "title": { "runs": [ { "text": "新曲上线" } ] },
+                                  "moreContentButton": {
+                                    "buttonRenderer": {
+                                      "text": { "runs": [ { "text": "更多" } ] },
+                                      "navigationEndpoint": {
+                                        "browseEndpoint": { "browseId": "FEmusic_new_releases_albums", "params": "abc" }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "contents": [
+                                {
+                                  "musicNavigationButtonRenderer": {
+                                    "buttonText": { "runs": [ { "text": "流行" } ] },
+                                    "clickCommand": {
+                                      "browseEndpoint": { "browseId": "FEmusic_moods_and_genres_category", "params": "p_pop" }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "musicCarouselShelfRenderer": {
+                              "header": {
+                                "musicCarouselShelfBasicHeaderRenderer": {
+                                  "title": { "runs": [ { "text": "歌曲合辑" } ] },
+                                  "moreContentButton": {
+                                    "buttonRenderer": {
+                                      "text": { "runs": [ { "text": "全部播放" } ] },
+                                      "navigationEndpoint": {
+                                        "watchPlaylistEndpoint": { "playlistId": "RDAMPL123" }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "continuations": [
+                                { "nextContinuationData": { "continuation": "shelf_next_tok_1" } }
+                              ],
+                              "contents": [
+                                {
+                                  "musicMultiRowListItemRenderer": {
+                                    "title": { "runs": [ { "text": "Podcast Ep 1" } ] },
+                                    "subtitle": { "runs": [ { "text": "Show A • 30 min" } ] },
+                                    "onTap": {
+                                      "watchEndpoint": { "videoId": "pod_vid_1" }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let route = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "US"), kind: .tab(id: "home"))
+        let page = YouTubeMusicInnerTubeParser.parseBrowsePage(
+            data: json,
+            route: route,
+            scope: .catalog(region: "US"),
+            routeFingerprint: "tab:home",
+            defaultTabID: "home"
+        )
+
+        #expect(page.chips.count == 2)
+        #expect(page.chips[0].title == "专注")
+        #expect(page.chips[0].isSelected == false)
+        #expect(page.chips[0].deselectRoute != nil)
+        #expect(page.chips[1].title == "休闲放松")
+        #expect(page.chips[1].isSelected == true)
+        #expect(page.nextPageCursor?.opaqueToken == "page_next_tok_1")
+
+        #expect(page.sections.count == 2)
+        if case .browseMore(let title, let targetRoute) = page.sections[0].action {
+            #expect(title == "更多")
+            if case .browseTarget(let bID, let params, _) = targetRoute.kind {
+                #expect(bID == "FEmusic_new_releases_albums")
+                #expect(params == "abc")
+            } else {
+                Issue.record("Expected .browseTarget route")
+            }
+        } else {
+            Issue.record("Expected .browseMore action on 新曲上线")
+        }
+        #expect(page.sections[0].items.first?.identity.kind == .section)
+        #expect(page.sections[0].items.first?.identity.opaqueID == "FEmusic_moods_and_genres_category|p_pop")
+
+        if case .playAll(let title, let playlistID, _, _) = page.sections[1].action {
+            #expect(title == "全部播放")
+            #expect(playlistID == "RDAMPL123")
+        } else {
+            Issue.record("Expected .playAll action on 歌曲合辑")
+        }
+        #expect(page.sections[1].nextCursor?.opaqueToken == "shelf_next_tok_1")
+        #expect(page.sections[1].items.first?.identity.opaqueID == "pod_vid_1")
+    }
+
+    @Test("YouTubeMusicAdapter provides secondary chips for explore and library and preserves library scope on chip route")
+    func exploreAndLibrarySecondaryChips() async throws {
+        let sampleShelf = """
+        {
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [
+                {
+                  "tabRenderer": {
+                    "content": {
+                      "sectionListRenderer": {
+                        "contents": [
+                          {
+                            "musicCarouselShelfRenderer": {
+                              "header": {
+                                "musicCarouselShelfBasicHeaderRenderer": {
+                                  "title": { "runs": [ { "text": "示例分类" } ] }
+                                }
+                              },
+                              "contents": [
+                                {
+                                  "musicTwoRowItemRenderer": {
+                                    "title": { "runs": [ { "text": "Item 1" } ] },
+                                    "subtitle": { "runs": [ { "text": "Sub" } ] },
+                                    "navigationEndpoint": {
+                                      "browseEndpoint": { "browseId": "MPREb_test" }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let transport = MockInnerTubeTransport { request in
+            HTTPResponse(statusCode: 200, headers: [:], data: sampleShelf, url: request.url)
+        }
+        let client = YouTubeMusicInnerTubeClient(transport: transport) {
+            (cookieHeader: "SAPISID=abc123; SID=xyz", storefront: "US")
+        }
+        let session = SessionCoordinator(
+            providerID: ProviderID.youtubeMusic.rawValue,
+            vault: CredentialVault(store: StubSecureStore()),
+            backend: YouTubeMusicAuthBackend()
+        )
+        let adapter = YouTubeMusicAdapter(
+            provider: YouTubeMusicProvider(sessionCoordinator: session),
+            innerTubeClient: client,
+            engineFactory: { fatalError("unused") }
+        )
+
+        let explorePage = try await adapter.fetchBrowsePage(
+            route: BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "US"), kind: .tab(id: "explore")),
+            session: nil
+        )
+        #expect(!explorePage.chips.isEmpty)
+        #expect(explorePage.chips.contains(where: { $0.title == "新发行" }))
+
+        let libraryPage = try await adapter.fetchBrowsePage(
+            route: BrowseRoute(providerID: .youtubeMusic, scope: .library(accountID: "u1", region: "US"), kind: .tab(id: "library")),
+            session: nil
+        )
+        #expect(libraryPage.chips.count >= 5)
+        let likedChip = try #require(libraryPage.chips.first(where: { $0.title == "喜欢的音乐" }))
+
+        let chipPage = try await adapter.fetchBrowsePage(route: likedChip.route, session: nil)
+        #expect(chipPage.sections.first?.items.first?.identity.scope.isLibrary == true)
+    }
+
+    @Test("parseBrowsePage extracts chart country filterMenu and YouTubeMusicAdapter sends selectedValues")
+    func chartCountryFilterMenuAndFormData() async throws {
+        let chartJSON = """
+        {
+          "contents": {
+            "singleColumnBrowseResultsRenderer": {
+              "tabs": [
+                {
+                  "tabRenderer": {
+                    "content": {
+                      "sectionListRenderer": {
+                        "contents": [
+                          {
+                            "musicShelfRenderer": {
+                              "subheaders": [
+                                {
+                                  "musicSideAlignedItemRenderer": {
+                                    "startItems": [
+                                      {
+                                        "musicSortFilterButtonRenderer": {
+                                          "title": { "runs": [ { "text": "日本" } ] },
+                                          "menu": {
+                                            "musicMultiSelectMenuRenderer": {
+                                              "options": [
+                                                {
+                                                  "musicMultiSelectMenuItemRenderer": {
+                                                    "title": { "runs": [ { "text": "全球" } ] },
+                                                    "selected": false,
+                                                    "formItemEntityKey": "ZZ"
+                                                  }
+                                                },
+                                                {
+                                                  "musicMultiSelectMenuItemRenderer": {
+                                                    "title": { "runs": [ { "text": "日本" } ] },
+                                                    "selected": true,
+                                                    "formItemEntityKey": "JP"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "contents": []
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let chartRoute = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "JP"), kind: .chip(tabID: "explore", browseID: "FEmusic_charts", params: nil, title: "排行榜"))
+        let parsed = YouTubeMusicInnerTubeParser.parseBrowsePage(data: chartJSON, route: chartRoute, scope: .catalog(region: "JP"), routeFingerprint: "chart:test", defaultTabID: "explore")
+        #expect(parsed.filterMenu?.title == "日本")
+        #expect(parsed.filterMenu?.options.count == 2)
+        #expect(parsed.filterMenu?.options.first(where: { $0.id == "JP" })?.isSelected == true)
+
+        let transport = MockInnerTubeTransport { req in
+            HTTPResponse(statusCode: 200, headers: [:], data: chartJSON, url: req.url)
+        }
+        let client = YouTubeMusicInnerTubeClient(transport: transport) {
+            (cookieHeader: "SAPISID=abc123; SID=xyz", storefront: "US")
+        }
+        let session = SessionCoordinator(
+            providerID: ProviderID.youtubeMusic.rawValue,
+            vault: CredentialVault(store: StubSecureStore()),
+            backend: YouTubeMusicAuthBackend()
+        )
+        let adapter = YouTubeMusicAdapter(
+            provider: YouTubeMusicProvider(sessionCoordinator: session),
+            innerTubeClient: client,
+            engineFactory: { fatalError("unused") }
+        )
+
+        let targetRoute = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "JP"), kind: .chartCountry(tabID: "explore", browseID: "FEmusic_charts", countryCode: "JP", title: "日本"))
+        let fetched = try await adapter.fetchBrowsePage(route: targetRoute, session: nil)
+        #expect(fetched.filterMenu?.title == "日本")
+
+        let captured = await transport.capturedRequests
+        let bodyData = try #require(captured.last?.body)
+        let bodyJSON = try #require(try JSONSerialization.jsonObject(with: bodyData) as? [String: Any])
+        let formData = try #require(bodyJSON["formData"] as? [String: Any])
+        let selectedValues = try #require(formData["selectedValues"] as? [String])
+        #expect(selectedValues == ["JP"])
+
+        // Default charts chip (even with non-nil params from Explore) must omit params, send formData TW, and override client.gl to TW
+        let defaultChartsChip = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "US"), kind: .chip(tabID: "explore", browseID: "FEmusic_charts", params: "some_explore_params", title: "排行榜"))
+        let defaultFetched = try await adapter.fetchBrowsePage(route: defaultChartsChip, session: nil)
+        let defaultCaptured = await transport.capturedRequests
+        let defaultBodyData = try #require(defaultCaptured.last?.body)
+        let defaultBodyJSON = try #require(try JSONSerialization.jsonObject(with: defaultBodyData) as? [String: Any])
+        #expect(defaultBodyJSON["params"] == nil)
+        let defaultFormData = try #require(defaultBodyJSON["formData"] as? [String: Any])
+        let defaultSelected = try #require(defaultFormData["selectedValues"] as? [String])
+        #expect(defaultSelected == ["TW"])
+        let defaultContext = try #require(defaultBodyJSON["context"] as? [String: Any])
+        let defaultClient = try #require(defaultContext["client"] as? [String: Any])
+        #expect(defaultClient["gl"] as? String == "TW")
+        #expect(defaultFetched.filterMenu?.title == "台湾")
+
+        // Continuation token (>2 chars) in .chartCountry must call browseContinuation
+        let reloadRoute = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "TW"), kind: .chartCountry(tabID: "explore", browseID: "FEmusic_charts", countryCode: "reload_token_tw_12345", title: "台湾"))
+        _ = try await adapter.fetchBrowsePage(route: reloadRoute, session: nil)
+        let reloadCaptured = await transport.capturedRequests
+        let reloadBodyData = try #require(reloadCaptured.last?.body)
+        let reloadBodyJSON = try #require(try JSONSerialization.jsonObject(with: reloadBodyData) as? [String: Any])
+        #expect(reloadBodyJSON["continuation"] as? String == "reload_token_tw_12345")
+    }
 }
 
 private final class StubSecureStore: SecureKeyValueStore, @unchecked Sendable {

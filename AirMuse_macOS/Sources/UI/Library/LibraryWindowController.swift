@@ -63,6 +63,8 @@ open class LibraryWindowController: NSWindowController {
     private let contentView = LibraryContentView()
     private let searchHistoryStore = SearchHistoryStore()
     private let searchHistoryExpand = SearchHistoryExpandView()
+    private let subTagExpandView = BrowseSubTagExpandView()
+    private let chartCountryExpandView = ChartCountryExpandView()
     private let artistSidebarHeader = ArtistSidebarHeaderView()
     private let unauthenticatedGuideView = LibraryUnauthenticatedGuideView()
     private lazy var queueDockView = LiquidFusionQueueDockView(coordinator: coordinator)
@@ -93,6 +95,8 @@ open class LibraryWindowController: NSWindowController {
     private var activeCategoryIndex: Int = 0
 
     private var categoryLoadTask: Task<Void, Never>?
+    private var pageContinuationTask: Task<Void, Never>?
+    private var sectionContinuationTask: Task<Void, Never>?
     private var searchTask: Task<Void, Never>?
     private var searchPageTask: Task<Void, Never>?
     private var browseLoadTask: Task<Void, Never>?
@@ -101,10 +105,13 @@ open class LibraryWindowController: NSWindowController {
     private var detailGeneration: UInt64 = 0
     private var artistGeneration: UInt64 = 0
     private var navigationGeneration: UInt64 = 0
+    private var subPageGeneration: UInt64 = 0
     private var detailLoadTask: Task<Void, Never>?
     private var artistLoadTask: Task<Void, Never>?
+    private var subPageLoadTask: Task<Void, Never>?
     private var locateTask: Task<Void, Never>?
     private var isLoadingHomeSidebar: Bool = false
+    private var isLoadingNextBrowseSection: Bool = false
     private let queuePaginationLoader = QueuePaginationLoader()
     private var currentDetailOrigin: PlaybackOrigin = .unknown
     private var currentDetailNextCursor: PageCursor?
@@ -114,8 +121,13 @@ open class LibraryWindowController: NSWindowController {
     private var pendingQueueSubmissionChain: Task<Void, Never>?
     private var activeCollectionActionKeys: Set<String> = []
 
-    // Dynamic remote sections cached per tab index (0: Home, 1: Browse, 2: Radio)
+    // Dynamic remote sections cached per tab index & route
     private var loadedEditorialSections: [Int: [BrowseSectionModel]] = [:]
+    private var loadedBrowsePages: [BrowseRoute: BrowsePageModel] = [:]
+    private var chipsByTab: [Int: [BrowseChipModel]] = [:]
+    private var selectedChipByTab: [Int: BrowseChipModel] = [:]
+    private var activeFilterRouteByTab: [Int: BrowseRoute] = [:]
+    private var filterMenuByTab: [Int: BrowseFilterMenuModel] = [:]
     private var loadedSearchBrowseSections: [BrowseSectionModel] = []
     private var searchSections: [SearchSection] = []
     private var activeSearchSectionIndex: Int = 0
@@ -124,6 +136,27 @@ open class LibraryWindowController: NSWindowController {
     private var artistStack: [MusicArtistDetail] = []
     private var activeArtistSectionIndex: Int = 0
     private var savedArtistOrigin: ArtistOriginSnapshot?
+    private var browseSubPageStack: [BrowseSubPageSnapshot] = []
+    private var activeSubPageSections: [BrowseSectionModel] = []
+    private var activeSubPageSectionIndex: Int = 0
+    private var activeSubPageTitle: String = ""
+    private var activeSubPageRoute: BrowseRoute?
+    private var activeSubPageNextCursor: PageCursor?
+
+    private struct BrowseSubPageSnapshot {
+        let wasSubPage: Bool
+        let title: String
+        let sections: [BrowseSectionModel]
+        let sectionIndex: Int
+        let route: BrowseRoute?
+        let nextPageCursor: PageCursor?
+        let scrollOrigin: NSPoint
+        let tabIndex: Int
+        let categoryIndex: Int
+        let contentTitle: String
+        let items: [MediaCardItem]
+        let columnCountOverride: Int?
+    }
 
     private struct ArtistOriginSnapshot {
         let tabIndex: Int
@@ -194,11 +227,14 @@ open class LibraryWindowController: NSWindowController {
         }
         sessionTask?.cancel()
         categoryLoadTask?.cancel()
+        pageContinuationTask?.cancel()
+        sectionContinuationTask?.cancel()
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
         detailLoadTask?.cancel()
         artistLoadTask?.cancel()
+        subPageLoadTask?.cancel()
         let loader = queuePaginationLoader
         Task { await loader.cancel() }
         MotionCoordinator.shared.cancel(key: TransitionKey(owner: "LibraryWindow-\(ObjectIdentifier(self).hashValue)", channel: "hover"))
@@ -273,6 +309,8 @@ open class LibraryWindowController: NSWindowController {
         container.addSubview(contentView)
         // topBar floats above contentView so scrolled cards pass underneath its Liquid Glass pill
         container.addSubview(topBar)
+        container.addSubview(subTagExpandView)
+        container.addSubview(chartCountryExpandView)
         container.addSubview(searchHistoryExpand)
         unauthenticatedGuideView.isHidden = true
         unauthenticatedGuideView.onLoginClicked = { [weak self] in
@@ -356,6 +394,10 @@ open class LibraryWindowController: NSWindowController {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
+        } else if topBar.isSubPageMode && activeSubPageSections.count <= 1 {
+            sidebar.isHidden = true
+            artistSidebarHeader.isHidden = true
+            contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isArtistMode {
             let headerH = artistSidebarHeader.preferredHeight(forWidth: sidebarW)
             let headerGap: CGFloat = 6
@@ -382,6 +424,8 @@ open class LibraryWindowController: NSWindowController {
             width: expandW,
             height: expandH
         )
+        subTagExpandView.refreshLayout(topY: topBar.frame.maxY + 6)
+        chartCountryExpandView.refreshLayout(anchorInSuperview: nil, contentDisplayRectInSuperview: contentDisplayRectInContainer())
         queueDockView.bottomBarHeight = capH
         queueDockView.frame = pBounds
         unauthenticatedGuideView.frame = bounds
@@ -391,6 +435,8 @@ open class LibraryWindowController: NSWindowController {
             artistSidebarHeader.isHidden = true
             contentView.isHidden = true
             searchHistoryExpand.isHidden = true
+            subTagExpandView.setExpanded(false, anchorRect: .zero, animated: false)
+            chartCountryExpandView.setExpanded(false, animated: false)
         }
     }
 
@@ -511,6 +557,8 @@ open class LibraryWindowController: NSWindowController {
             artistSidebarHeader.isHidden = true
             contentView.isHidden = true
             searchHistoryExpand.isHidden = true
+            subTagExpandView.setExpanded(false, anchorRect: .zero, animated: false)
+            chartCountryExpandView.setExpanded(false, animated: false)
         } else {
             unauthenticatedGuideView.isHidden = true
             topBar.isHidden = false
@@ -524,27 +572,42 @@ open class LibraryWindowController: NSWindowController {
     public func switchBrowsingPlatform(to providerID: ProviderID) {
         currentBrowsingProviderID = providerID
         categoryLoadTask?.cancel()
+        pageContinuationTask?.cancel()
+        sectionContinuationTask?.cancel()
         detailLoadTask?.cancel()
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
         artistLoadTask?.cancel()
+        subPageLoadTask?.cancel()
         locateTask?.cancel()
         categoryGeneration &+= 1
         detailGeneration &+= 1
         searchGeneration &+= 1
         artistGeneration &+= 1
+        subPageGeneration &+= 1
         navigationGeneration &+= 1
 
+        collapseSubTagExpand(animated: false)
+        chartCountryExpandView.setExpanded(false, animated: false)
         exitSearchModeCleanup()
         if topBar.isArtistMode {
             exitArtistPagesRestoringOrigin()
+        }
+        if topBar.isSubPageMode {
+            exitAllBrowseSubPages()
         }
         topBar.setCatalogScopeTitle(providerID.displayName)
         activeTabIndex = 0
         activeCategoryIndex = 0
         loadedEditorialSections.removeAll()
+        loadedBrowsePages.removeAll()
+        chipsByTab.removeAll()
+        selectedChipByTab.removeAll()
+        activeFilterRouteByTab.removeAll()
+        filterMenuByTab.removeAll()
         loadedSearchBrowseSections.removeAll()
+        syncTopBarSubTagState(animated: false)
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -662,14 +725,25 @@ open class LibraryWindowController: NSWindowController {
                 case .signedOut, .expired, .invalidating:
                     if prevState != snap.sessionState {
                         self.categoryLoadTask?.cancel()
+                        self.pageContinuationTask?.cancel()
+                        self.sectionContinuationTask?.cancel()
                         self.searchTask?.cancel()
                         self.searchPageTask?.cancel()
                         self.browseLoadTask?.cancel()
                         self.detailLoadTask?.cancel()
                         self.artistLoadTask?.cancel()
+                        self.subPageLoadTask?.cancel()
                         self.locateTask?.cancel()
                         Task { await self.queuePaginationLoader.cancel() }
                         self.loadedEditorialSections.removeAll()
+                        self.loadedBrowsePages.removeAll()
+                        self.chipsByTab.removeAll()
+                        self.selectedChipByTab.removeAll()
+                        self.activeFilterRouteByTab.removeAll()
+                        self.filterMenuByTab.removeAll()
+                        self.collapseSubTagExpand(animated: false)
+                        self.chartCountryExpandView.setExpanded(false, animated: false)
+                        self.syncTopBarSubTagState(animated: false)
                         self.updateUnauthenticatedGuideVisibility()
                     }
                 case .authenticated:
@@ -691,12 +765,51 @@ open class LibraryWindowController: NSWindowController {
         topBar.onTabSelected = { [weak self] tabIndex in
             guard let self else { return }
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换主标签页: [\(self.tabTitle(tabIndex))] (索引: \(tabIndex))")
+            self.collapseSubTagExpand(animated: true)
+            self.chartCountryExpandView.setExpanded(false, animated: true)
             self.handleTabSelected(tabIndex)
+        }
+
+        topBar.onSubTagExpandToggle = { [weak self] in
+            self?.toggleSubTagExpand()
+        }
+
+        topBar.onSubTagClear = { [weak self] in
+            self?.clearSelectedSubTag()
+        }
+
+        topBar.onSubPageBack = { [weak self] in
+            self?.popBrowseSubPage()
+        }
+
+        topBar.onSubPageAction = { [weak self] in
+            guard let self else { return }
+            self.contentView.setLayout2Col(self.topBar.is2Col)
+        }
+
+        subTagExpandView.excludedWindowRectProvider = { [weak self] in
+            guard let self, self.topBar.window != nil else { return nil }
+            let local = self.topBar.activeTabAnchorFrame
+            guard local.width > 0 else { return nil }
+            return self.topBar.convert(local, to: nil)
+        }
+
+        subTagExpandView.onSelectChip = { [weak self] chip in
+            self?.selectSubTagChip(chip)
+        }
+
+        subTagExpandView.onSelectAll = { [weak self] in
+            self?.clearSelectedSubTag()
+        }
+
+        subTagExpandView.onDismissed = { [weak self] in
+            self?.syncTopBarSubTagState(animated: true)
         }
 
         topBar.onRefresh = { [weak self] in
             guard let self else { return }
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击顶部刷新按钮")
+            self.collapseSubTagExpand(animated: false)
             self.loadCurrentCategory(forceRefresh: true)
         }
 
@@ -753,7 +866,33 @@ open class LibraryWindowController: NSWindowController {
         }
 
         contentView.onReachedBottom = { [weak self] in
-            self?.loadNextSearchPageIfNeeded()
+            guard let self else { return }
+            if self.topBar.isSearchMode && self.isSearchResultsActive {
+                self.loadNextSearchPageIfNeeded()
+            } else if !self.topBar.isArtistMode && !self.topBar.isSearchMode {
+                self.loadNextBrowseSectionPageIfNeeded()
+            }
+        }
+
+        contentView.onSectionActionClicked = { [weak self] in
+            self?.handleCurrentSectionAction()
+        }
+
+        contentView.onFilterMenuClicked = { [weak self] anchor in
+            self?.presentFilterMenu(relativeTo: anchor)
+        }
+
+        chartCountryExpandView.onSelectOption = { [weak self] option in
+            guard let self else { return }
+            let tabIndex = self.activeTabIndex
+            self.activeFilterRouteByTab[tabIndex] = option.route
+            self.activeCategoryIndex = 0
+            AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换排行榜地区: [\(option.title)]")
+            self.loadCurrentCategory(forceRefresh: false)
+        }
+
+        contentView.onFooterActionClicked = { [weak self] in
+            self?.handleCurrentSectionAction()
         }
 
         topBar.onArtistBack = { [weak self] in
@@ -798,8 +937,11 @@ open class LibraryWindowController: NSWindowController {
         // Sidebar Events
         sidebar.onCategorySelected = { [weak self] categoryIndex in
             guard let self else { return }
+            self.collapseSubTagExpand(animated: true)
             if self.topBar.isArtistMode {
                 self.selectArtistSection(at: categoryIndex)
+            } else if self.topBar.isSubPageMode {
+                self.selectSubPageSection(at: categoryIndex)
             } else if self.topBar.isSearchMode && self.isSearchResultsActive {
                 self.selectSearchSection(at: categoryIndex)
             } else {
@@ -967,6 +1109,10 @@ open class LibraryWindowController: NSWindowController {
     private func handleTabSelected(_ tabIndex: Int) {
         self.activeTabIndex = tabIndex
         self.activeCategoryIndex = 0
+        if topBar.isSubPageMode {
+            exitAllBrowseSubPages()
+        }
+        syncTopBarSubTagState(animated: true)
         layoutViews()
 
         let categories = categoriesForTab(tabIndex)
@@ -974,12 +1120,125 @@ open class LibraryWindowController: NSWindowController {
 
         loadCurrentCategory()
 
-        // Asynchronously load remote dynamic categories if applicable
-        if tabIndex == 0 {
-            loadDynamicHomeSidebar()
-        } else if tabIndex == 1 || tabIndex == 2 {
-            loadDynamicEditorialSidebar(tabIndex: tabIndex)
+        // Asynchronously load remote dynamic categories only when no chip override is active
+        if selectedChipByTab[tabIndex] == nil {
+            if tabIndex == 0 {
+                loadDynamicHomeSidebar()
+            } else if tabIndex == 1 || tabIndex == 2 {
+                loadDynamicEditorialSidebar(tabIndex: tabIndex)
+            }
         }
+    }
+
+    // MARK: - Secondary Tag Expand Panel & Morphing Capsule
+
+    private func activeRoute(for tabIndex: Int, providerID: ProviderID) -> BrowseRoute {
+        if let filterRoute = activeFilterRouteByTab[tabIndex], filterRoute.providerID == providerID {
+            return filterRoute
+        }
+        if let chip = selectedChipByTab[tabIndex], chip.route.providerID == providerID {
+            return chip.route
+        }
+        let mapped = routeTabID(for: tabIndex, providerID: providerID)
+        return BrowseRoute(
+            providerID: providerID,
+            scope: mapped.isLibrary ? .library(accountID: "", region: nil) : .catalog(region: nil),
+            kind: .tab(id: mapped.tabID)
+        )
+    }
+
+    private func syncTopBarSubTagState(animated: Bool) {
+        let chips = chipsByTab[activeTabIndex] ?? []
+        let selected = selectedChipByTab[activeTabIndex]
+        topBar.setActiveTabSubTagState(
+            hasSubTags: !chips.isEmpty,
+            selectedSubTagTitle: selected?.title,
+            isExpanded: subTagExpandView.isExpanded,
+            animated: animated
+        )
+    }
+
+    private func toggleSubTagExpand() {
+        guard !topBar.isSearchMode, !topBar.isArtistMode, !topBar.isSubPageMode else { return }
+        let chips = chipsByTab[activeTabIndex] ?? []
+        guard !chips.isEmpty else { return }
+
+        if subTagExpandView.isExpanded {
+            collapseSubTagExpand(animated: true)
+        } else {
+            chartCountryExpandView.setExpanded(false, animated: true)
+            let selected = selectedChipByTab[activeTabIndex]
+            subTagExpandView.configure(
+                tabTitle: tabTitle(activeTabIndex),
+                chips: chips,
+                selectedChipID: selected?.id
+            )
+            let anchor = topBar.convert(topBar.activeTabAnchorFrame, to: panel.contentView)
+            subTagExpandView.setExpanded(true, anchorRect: anchor, topY: topBar.frame.maxY + 6, animated: true)
+            syncTopBarSubTagState(animated: true)
+        }
+    }
+
+    private func collapseSubTagExpand(animated: Bool) {
+        guard subTagExpandView.isExpanded || !subTagExpandView.isHidden else { return }
+        let anchor = topBar.convert(topBar.activeTabAnchorFrame, to: panel.contentView)
+        subTagExpandView.setExpanded(false, anchorRect: anchor, animated: animated)
+        syncTopBarSubTagState(animated: animated)
+    }
+
+    private func selectSubTagChip(_ chip: BrowseChipModel) {
+        let tabIndex = activeTabIndex
+        selectedChipByTab[tabIndex] = chip
+        activeFilterRouteByTab.removeValue(forKey: tabIndex)
+        filterMenuByTab.removeValue(forKey: tabIndex)
+        activeCategoryIndex = 0
+        collapseSubTagExpand(animated: true)
+        chartCountryExpandView.setExpanded(false, animated: true)
+        syncTopBarSubTagState(animated: true)
+        AppLogger.shared.log(category: .userAction, level: .info, message: "用户选择二级标签: [\(chip.title)]")
+        loadCurrentCategory(forceRefresh: false)
+    }
+
+    private func clearSelectedSubTag() {
+        let hadSelection = !selectedChipByTab.isEmpty || !activeFilterRouteByTab.isEmpty
+        selectedChipByTab.removeAll()
+        activeFilterRouteByTab.removeAll()
+        filterMenuByTab.removeAll()
+        activeCategoryIndex = 0
+        collapseSubTagExpand(animated: true)
+        chartCountryExpandView.setExpanded(false, animated: true)
+        syncTopBarSubTagState(animated: true)
+        guard hadSelection else { return }
+        AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击恢复全部，取消所有二级标签选择")
+        loadCurrentCategory(forceRefresh: false)
+    }
+
+    private func contentDisplayRectInContainer() -> NSRect {
+        let topInset = contentView.topContentInset
+        return NSRect(
+            x: contentView.frame.minX,
+            y: contentView.frame.minY + topInset,
+            width: contentView.frame.width,
+            height: max(120, contentView.frame.height - topInset)
+        )
+    }
+
+    private func presentFilterMenu(relativeTo anchor: NSView) {
+        guard let filterMenu = filterMenuByTab[activeTabIndex], !filterMenu.options.isEmpty else { return }
+        collapseSubTagExpand(animated: true)
+        if chartCountryExpandView.isExpanded {
+            chartCountryExpandView.setExpanded(false, animated: true)
+            return
+        }
+        let anchorInContainer = anchor.convert(anchor.bounds, to: panel.contentView)
+        let contentRect = contentDisplayRectInContainer()
+        chartCountryExpandView.configure(options: filterMenu.options)
+        chartCountryExpandView.setExpanded(
+            true,
+            anchorInSuperview: anchorInContainer,
+            contentDisplayRectInSuperview: contentRect,
+            animated: true
+        )
     }
 
     private func handleCategorySelected(_ categoryIndex: Int) {
@@ -1150,6 +1409,7 @@ open class LibraryWindowController: NSWindowController {
 
     private func loadDynamicHomeSidebar() {
         guard !isLoadingHomeSidebar, let browseService, let registry else { return }
+        guard selectedChipByTab[0] == nil else { return }
         isLoadingHomeSidebar = true
         Task { [weak self] in
             defer {
@@ -1157,35 +1417,101 @@ open class LibraryWindowController: NSWindowController {
             }
             guard let self else { return }
             let pid = await registry.browsingProviderID ?? .appleMusic
+            guard self.selectedChipByTab[0] == nil else { return }
             let route = BrowseRoute(providerID: pid, scope: .catalog(region: nil), kind: .tab(id: "home"))
             guard let (_, page) = try? await browseService.fetchBrowsePage(route: route), !page.sections.isEmpty else { return }
-            guard self.activeTabIndex == 0 else { return }
-            self.loadedEditorialSections[0] = page.sections
-            let categories = self.categoriesForTab(0)
-            let prevIndex = min(self.activeCategoryIndex, max(0, categories.count - 1))
-            self.sidebar.setCategories(categories, selectedIndex: prevIndex)
+            guard self.activeTabIndex == 0, self.selectedChipByTab[0] == nil, self.currentBrowsingProviderID == pid else { return }
+            self.applyLoadedBrowsePage(page, forTab: 0)
         }
     }
 
     private func loadDynamicEditorialSidebar(tabIndex: Int) {
         guard let browseService, let registry else { return }
+        guard selectedChipByTab[tabIndex] == nil else { return }
         let expectedPID = currentBrowsingProviderID
         let mapped = routeTabID(for: tabIndex, providerID: expectedPID)
         Task { [weak self] in
             guard let self else { return }
             let pid = await registry.browsingProviderID ?? .appleMusic
-            guard pid == expectedPID else { return }
+            guard pid == expectedPID, self.selectedChipByTab[tabIndex] == nil else { return }
             let route = BrowseRoute(
                 providerID: pid,
                 scope: mapped.isLibrary ? .library(accountID: "", region: nil) : .catalog(region: nil),
                 kind: .tab(id: mapped.tabID)
             )
             guard let (_, page) = try? await browseService.fetchBrowsePage(route: route), !page.sections.isEmpty else { return }
-            guard self.activeTabIndex == tabIndex, self.currentBrowsingProviderID == pid else { return }
-            self.loadedEditorialSections[tabIndex] = page.sections
-            let categories = self.categoriesForTab(tabIndex)
-            let prevIndex = min(self.activeCategoryIndex, max(0, categories.count - 1))
-            self.sidebar.setCategories(categories, selectedIndex: prevIndex)
+            guard self.activeTabIndex == tabIndex, self.selectedChipByTab[tabIndex] == nil, self.currentBrowsingProviderID == pid else { return }
+            self.applyLoadedBrowsePage(page, forTab: tabIndex)
+        }
+    }
+
+    private func applyLoadedBrowsePage(_ page: BrowsePageModel, forTab tabIndex: Int) {
+        loadedBrowsePages[page.route] = page
+        loadedEditorialSections[tabIndex] = page.sections
+        // Only overwrite the tab's chip catalog when returning from base tab or when non-empty chips returned
+        if !page.chips.isEmpty {
+            chipsByTab[tabIndex] = page.chips
+        }
+        if let filterMenu = page.filterMenu {
+            filterMenuByTab[tabIndex] = filterMenu
+        } else {
+            filterMenuByTab.removeValue(forKey: tabIndex)
+        }
+        if activeTabIndex == tabIndex && !topBar.isSubPageMode && !topBar.isArtistMode {
+            let categories = categoriesForTab(tabIndex)
+            let prevIndex = min(activeCategoryIndex, max(0, categories.count - 1))
+            if !categories.isEmpty {
+                sidebar.setCategories(categories, selectedIndex: prevIndex)
+            }
+            contentView.setFilterMenu(title: filterMenuByTab[tabIndex]?.title)
+            syncTopBarSubTagState(animated: true)
+        }
+        // Automatically fetch remaining vertical page shelves in background (up to 3 continuation pages)
+        if let nextCursor = page.nextPageCursor {
+            schedulePageContinuation(startingCursor: nextCursor, route: page.route, tabIndex: tabIndex)
+        }
+    }
+
+    private func schedulePageContinuation(startingCursor: PageCursor, route: BrowseRoute, tabIndex: Int) {
+        guard let browseService else { return }
+        pageContinuationTask?.cancel()
+        pageContinuationTask = Task { @MainActor [weak self] in
+            var cursor: PageCursor? = startingCursor
+            var pagesFetched = 0
+            while let currentCursor = cursor, pagesFetched < 3 {
+                guard !Task.isCancelled,
+                      let self,
+                      self.activeTabIndex == tabIndex,
+                      self.activeRoute(for: tabIndex, providerID: self.currentBrowsingProviderID) == route else {
+                    return
+                }
+                guard let nextPage = try? await browseService.fetchNextBrowsePage(cursor: currentCursor),
+                      !Task.isCancelled else {
+                    return
+                }
+                pagesFetched += 1
+                guard var existing = self.loadedBrowsePages[route] else { return }
+                let seenTitles = Set(existing.sections.map(\.title))
+                let appended = nextPage.sections.filter { !$0.title.isEmpty && !seenTitles.contains($0.title) }
+                if !appended.isEmpty {
+                    let mergedSections = existing.sections + appended
+                    existing = BrowsePageModel(
+                        route: existing.route,
+                        title: existing.title,
+                        sections: mergedSections,
+                        chips: existing.chips.isEmpty ? nextPage.chips : existing.chips,
+                        nextPageCursor: nextPage.nextPageCursor
+                    )
+                    self.loadedBrowsePages[route] = existing
+                    self.loadedEditorialSections[tabIndex] = mergedSections
+                    if self.activeTabIndex == tabIndex && !self.topBar.isSubPageMode && !self.topBar.isArtistMode {
+                        let cats = self.categoriesForTab(tabIndex)
+                        let keepIdx = min(self.activeCategoryIndex, max(0, cats.count - 1))
+                        self.sidebar.setCategories(cats, selectedIndex: keepIdx)
+                    }
+                }
+                cursor = nextPage.nextPageCursor
+            }
         }
     }
 
@@ -1194,19 +1520,41 @@ open class LibraryWindowController: NSWindowController {
     private func loadCurrentCategory(forceRefresh: Bool = false) {
         let targetTab = activeTabIndex
         let targetCategory = activeCategoryIndex
+        let route = activeRoute(for: targetTab, providerID: currentBrowsingProviderID)
 
         if forceRefresh {
+            pageContinuationTask?.cancel()
+            sectionContinuationTask?.cancel()
+            loadedBrowsePages.removeValue(forKey: route)
             loadedEditorialSections.removeValue(forKey: targetTab)
-            if targetTab == 0 {
-                loadDynamicHomeSidebar()
-            } else if targetTab == 1 || targetTab == 2 {
-                loadDynamicEditorialSidebar(tabIndex: targetTab)
+            if selectedChipByTab[targetTab] == nil {
+                if targetTab == 0 {
+                    loadDynamicHomeSidebar()
+                } else if targetTab == 1 || targetTab == 2 {
+                    loadDynamicEditorialSidebar(tabIndex: targetTab)
+                }
+            }
+        }
+
+        // Update header title from cached route if available
+        if let cached = loadedBrowsePages[route] {
+            loadedEditorialSections[targetTab] = cached.sections
+            if let fm = cached.filterMenu {
+                filterMenuByTab[targetTab] = fm
+            } else {
+                filterMenuByTab.removeValue(forKey: targetTab)
+            }
+            let cats = categoriesForTab(targetTab)
+            if !cats.isEmpty {
+                let idx = min(targetCategory, cats.count - 1)
+                sidebar.setCategories(cats, selectedIndex: idx)
             }
         }
 
         let categories = categoriesForTab(targetTab)
-        guard targetCategory >= 0 && targetCategory < categories.count else { return }
-        let currentCat = categories[targetCategory]
+        let currentCat = (targetCategory >= 0 && targetCategory < categories.count)
+            ? categories[targetCategory]
+            : SidebarCategory(id: "loading", title: selectedChipByTab[targetTab]?.title ?? tabTitle(targetTab))
 
         AppLogger.shared.log(
             category: .render,
@@ -1215,19 +1563,25 @@ open class LibraryWindowController: NSWindowController {
         )
 
         categoryLoadTask?.cancel()
+        sectionContinuationTask?.cancel()
         categoryGeneration &+= 1
         let expectedGen = categoryGeneration
         contentView.setTitle(currentCat.title)
+        contentView.setSectionAction(title: nil)
+        contentView.setFilterMenu(title: filterMenuByTab[targetTab]?.title)
+        contentView.setFooterAction(title: nil)
         contentView.setLoading(true)
 
         categoryLoadTask = Task { [weak self] in
             guard let self else { return }
             var items: [MediaCardItem] = []
+            var resolvedSection: BrowseSectionModel?
             var loadError: Error?
 
             if let browseService = self.browseService, let registry = self.registry {
                 do {
-                    items = try await self.fetchItems(forTab: targetTab, categoryIndex: targetCategory, browseService: browseService, registry: registry)
+                    resolvedSection = try await self.fetchSection(forTab: targetTab, categoryIndex: targetCategory, route: route, browseService: browseService, registry: registry)
+                    items = resolvedSection?.items.map { self.mediaCardItem(from: $0) } ?? []
                 } catch is CancellationError {
                     return
                 } catch {
@@ -1242,15 +1596,21 @@ open class LibraryWindowController: NSWindowController {
 
             guard !Task.isCancelled,
                   self.categoryGeneration == expectedGen,
-                  self.activeTabIndex == targetTab,
-                  self.activeCategoryIndex == targetCategory else {
+                  self.activeTabIndex == targetTab else {
                 return
             }
+
+            let clampedIdx = min(targetCategory, max(0, (self.loadedEditorialSections[targetTab]?.count ?? 1) - 1))
+            if let resolvedSection {
+                self.contentView.setTitle(resolvedSection.title)
+            }
+            self.applySectionActions(for: resolvedSection)
+            self.contentView.setFilterMenu(title: self.filterMenuByTab[targetTab]?.title)
 
             AppLogger.shared.log(
                 category: .render,
                 level: .info,
-                message: "[\(currentCat.title)] 数据就绪，向视图传递 \(items.count) 个渲染项"
+                message: "[\(resolvedSection?.title ?? currentCat.title)] 数据就绪，向视图传递 \(items.count) 个渲染项"
             )
 
             self.contentView.setLoading(false)
@@ -1258,37 +1618,297 @@ open class LibraryWindowController: NSWindowController {
                 self.contentView.setTitle("\(currentCat.title) (加载失败: \(loadError.localizedDescription))")
                 self.contentView.displayItems([], animated: true)
             } else if items.isEmpty {
-                self.contentView.setTitle("\(currentCat.title) (暂无内容)")
+                self.contentView.setTitle("\(resolvedSection?.title ?? currentCat.title) (暂无内容)")
                 self.contentView.displayItems([], animated: true)
             } else {
+                self.activeCategoryIndex = clampedIdx
                 self.contentView.displayItems(items, animated: true)
             }
         }
     }
 
-    private func fetchItems(forTab tabIndex: Int, categoryIndex: Int, browseService: BrowseService, registry: ProviderSessionRegistry) async throws -> [MediaCardItem] {
-        if let dynamic = loadedEditorialSections[tabIndex], categoryIndex < dynamic.count {
-            return dynamic[categoryIndex].items.map { mediaCardItem(from: $0) }
+    private func applySectionActions(for section: BrowseSectionModel?) {
+        guard let action = section?.action else {
+            contentView.setSectionAction(title: nil)
+            contentView.setFooterAction(title: nil)
+            return
+        }
+        switch action {
+        case .browseMore(let title, _):
+            contentView.setSectionAction(title: title, symbolName: "chevron.right", leadingSymbol: false)
+            if section?.nextCursor == nil, let secTitle = section?.title, !secTitle.isEmpty {
+                contentView.setFooterAction(title: "查看全部「\(secTitle)」")
+            } else {
+                contentView.setFooterAction(title: nil)
+            }
+        case .playAll(let title, _, _, _):
+            contentView.setSectionAction(title: title, symbolName: "play.fill", leadingSymbol: true)
+            contentView.setFooterAction(title: nil)
+        }
+    }
+
+    private func fetchSection(forTab tabIndex: Int, categoryIndex: Int, route: BrowseRoute, browseService: BrowseService, registry: ProviderSessionRegistry) async throws -> BrowseSectionModel? {
+        if let cached = loadedBrowsePages[route], !cached.sections.isEmpty {
+            let idx = min(categoryIndex, cached.sections.count - 1)
+            return cached.sections[idx]
         }
         let pid = await registry.browsingProviderID ?? .appleMusic
-        let mapped = routeTabID(for: tabIndex, providerID: pid)
-        let route = BrowseRoute(
-            providerID: pid,
-            scope: mapped.isLibrary ? .library(accountID: "", region: nil) : .catalog(region: nil),
-            kind: .tab(id: mapped.tabID)
-        )
-        let (_, page) = try await browseService.fetchBrowsePage(route: route)
-        if !page.sections.isEmpty {
-            loadedEditorialSections[tabIndex] = page.sections
-            let updatedCats = categoriesForTab(tabIndex)
-            let clampedIdx = min(categoryIndex, max(0, updatedCats.count - 1))
-            if !updatedCats.isEmpty {
-                sidebar.setCategories(updatedCats, selectedIndex: clampedIdx)
-            }
-            let idx = min(categoryIndex, page.sections.count - 1)
-            return page.sections[idx].items.map { mediaCardItem(from: $0) }
+        let effectiveRoute = BrowseRoute(providerID: pid, scope: route.scope, kind: route.kind)
+        let (_, page) = try await browseService.fetchBrowsePage(route: effectiveRoute)
+        applyLoadedBrowsePage(page, forTab: tabIndex)
+        guard !page.sections.isEmpty else { return nil }
+        let idx = min(categoryIndex, page.sections.count - 1)
+        return page.sections[idx]
+    }
+
+    // MARK: - Section Continuation & Actions ("更多" / "全部播放")
+
+    private func currentActiveBrowseSection() -> BrowseSectionModel? {
+        if topBar.isSubPageMode {
+            guard activeSubPageSections.indices.contains(activeSubPageSectionIndex) else { return nil }
+            return activeSubPageSections[activeSubPageSectionIndex]
         }
-        return []
+        let route = activeRoute(for: activeTabIndex, providerID: currentBrowsingProviderID)
+        let sections = loadedBrowsePages[route]?.sections ?? loadedEditorialSections[activeTabIndex] ?? []
+        guard sections.indices.contains(activeCategoryIndex) else { return nil }
+        return sections[activeCategoryIndex]
+    }
+
+    private func loadNextBrowseSectionPageIfNeeded() {
+        guard !isLoadingNextBrowseSection,
+              let browseService,
+              let section = currentActiveBrowseSection(),
+              let cursor = section.nextCursor else {
+            return
+        }
+
+        isLoadingNextBrowseSection = true
+        let isSubPage = topBar.isSubPageMode
+        let targetTab = activeTabIndex
+        let targetSecIdx = isSubPage ? activeSubPageSectionIndex : activeCategoryIndex
+        let targetRoute = isSubPage ? activeSubPageRoute : activeRoute(for: targetTab, providerID: currentBrowsingProviderID)
+        let expectedGen = isSubPage ? subPageGeneration : categoryGeneration
+
+        sectionContinuationTask?.cancel()
+        sectionContinuationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isLoadingNextBrowseSection = false }
+            guard let nextSec = try? await browseService.fetchSectionPage(cursor: cursor),
+                  !Task.isCancelled else {
+                return
+            }
+            let currentGen = isSubPage ? self.subPageGeneration : self.categoryGeneration
+            guard currentGen == expectedGen else { return }
+
+            let existingIDs = Set(self.contentView.displayedItems.map(\.id))
+            let newModels = nextSec.items.filter { !existingIDs.contains($0.identity.opaqueID) }
+            guard !newModels.isEmpty else { return }
+
+            if isSubPage {
+                guard self.activeSubPageSections.indices.contains(targetSecIdx) else { return }
+                let old = self.activeSubPageSections[targetSecIdx]
+                let updated = BrowseSectionModel(id: old.id, title: old.title, items: old.items + newModels, nextCursor: nextSec.nextCursor, action: old.action)
+                self.activeSubPageSections[targetSecIdx] = updated
+                self.applySectionActions(for: updated)
+            } else if let targetRoute, var page = self.loadedBrowsePages[targetRoute], page.sections.indices.contains(targetSecIdx) {
+                var sections = page.sections
+                let old = sections[targetSecIdx]
+                let updated = BrowseSectionModel(id: old.id, title: old.title, items: old.items + newModels, nextCursor: nextSec.nextCursor, action: old.action)
+                sections[targetSecIdx] = updated
+                page = BrowsePageModel(route: page.route, title: page.title, sections: sections, chips: page.chips, nextPageCursor: page.nextPageCursor)
+                self.loadedBrowsePages[targetRoute] = page
+                self.loadedEditorialSections[targetTab] = sections
+                self.applySectionActions(for: updated)
+            }
+
+            let cards = newModels.map { self.mediaCardItem(from: $0) }
+            self.contentView.appendItems(cards)
+        }
+    }
+
+    private func handleCurrentSectionAction() {
+        guard let section = currentActiveBrowseSection(), let action = section.action else { return }
+        switch action {
+        case .browseMore(let title, let route):
+            let displayTitle = section.title.isEmpty ? title : section.title
+            pushBrowseSubPage(route: route, title: displayTitle)
+        case .playAll(_, let playlistID, _, _):
+            playAllFromSection(section, fallbackPlaylistID: playlistID)
+        }
+    }
+
+    private func playAllFromSection(_ section: BrowseSectionModel, fallbackPlaylistID: String?) {
+        let inlineTracks = section.items.compactMap(\.track)
+        if !inlineTracks.isEmpty {
+            playDetailTracks(inlineTracks, startIndex: 0)
+            queueDockView.playQueueAdditionAnimation(kind: .playlist, message: "正在播放「\(section.title)」")
+            return
+        }
+        guard let playlistID = fallbackPlaylistID, !playlistID.isEmpty, let searchService else { return }
+        let pid = currentBrowsingProviderID
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let identity = ResourceIdentity(providerID: pid, kind: .playlist, opaqueID: playlistID, scope: .catalog(region: nil))
+            guard let page = try? await searchService.fetchCollectionTracks(identity: identity, cursor: nil), !page.tracks.isEmpty else { return }
+            self.playDetailTracks(page.tracks, startIndex: 0)
+            self.queueDockView.playQueueAdditionAnimation(kind: .playlist, message: "正在播放「\(section.title)」")
+        }
+    }
+
+    // MARK: - Sub-Page Drill-Down Stack ("更多" & Moods/Genres)
+
+    private func pushBrowseSubPage(route: BrowseRoute, title: String) {
+        collapseSubTagExpand(animated: false)
+        chartCountryExpandView.setExpanded(false, animated: false)
+        let snapshot = BrowseSubPageSnapshot(
+            wasSubPage: topBar.isSubPageMode,
+            title: activeSubPageTitle,
+            sections: activeSubPageSections,
+            sectionIndex: activeSubPageSectionIndex,
+            route: activeSubPageRoute,
+            nextPageCursor: activeSubPageNextCursor,
+            scrollOrigin: contentView.currentScrollOrigin,
+            tabIndex: activeTabIndex,
+            categoryIndex: activeCategoryIndex,
+            contentTitle: contentView.currentTitleText,
+            items: contentView.displayedItems,
+            columnCountOverride: contentView.columnCountOverride
+        )
+        browseSubPageStack.append(snapshot)
+
+        subPageLoadTask?.cancel()
+        sectionContinuationTask?.cancel()
+        subPageGeneration &+= 1
+        let expectedGen = subPageGeneration
+
+        activeSubPageTitle = title
+        activeSubPageRoute = route
+        activeSubPageSections = []
+        activeSubPageSectionIndex = 0
+        activeSubPageNextCursor = nil
+
+        topBar.setSubPageMode(true, title: title)
+        contentView.setColumnCountOverride(topBar.is2Col ? 3 : 1)
+        contentView.setTitle(title)
+        contentView.setSectionAction(title: nil)
+        contentView.setFooterAction(title: nil)
+        contentView.setLoading(true)
+        layoutViews()
+
+        guard let browseService else {
+            contentView.setLoading(false)
+            return
+        }
+
+        subPageLoadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let (_, page) = try await browseService.fetchBrowsePage(route: route)
+                guard !Task.isCancelled, self.subPageGeneration == expectedGen else { return }
+                self.activeSubPageSections = page.sections
+                self.activeSubPageNextCursor = page.nextPageCursor
+                self.activeSubPageSectionIndex = 0
+                if !page.title.isEmpty {
+                    self.activeSubPageTitle = page.title
+                    self.topBar.setSubPageMode(true, title: page.title)
+                }
+
+                if page.sections.count <= 1 {
+                    self.contentView.setColumnCountOverride(self.topBar.is2Col ? 3 : 1)
+                    self.layoutViews()
+                    self.contentView.setLoading(false)
+                    let sec = page.sections.first
+                    self.contentView.setTitle(sec?.title ?? page.title)
+                    self.applySectionActions(for: sec)
+                    let cards = sec?.items.map { self.mediaCardItem(from: $0) } ?? []
+                    self.contentView.displayItems(cards, animated: true)
+                } else {
+                    self.contentView.setColumnCountOverride(nil)
+                    let cats = page.sections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    self.sidebar.setCategories(cats, selectedIndex: 0)
+                    self.layoutViews()
+                    self.contentView.setLoading(false)
+                    self.selectSubPageSection(at: 0, animated: true)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.subPageGeneration == expectedGen else { return }
+                self.contentView.setLoading(false)
+                self.contentView.setTitle("\(title) (加载失败: \(error.localizedDescription))")
+                self.contentView.displayItems([], animated: true)
+            }
+        }
+    }
+
+    private func selectSubPageSection(at index: Int, animated: Bool = false) {
+        guard activeSubPageSections.indices.contains(index) else { return }
+        sectionContinuationTask?.cancel()
+        activeSubPageSectionIndex = index
+        let sec = activeSubPageSections[index]
+        contentView.setTitle(sec.title)
+        applySectionActions(for: sec)
+        contentView.displayItems(sec.items.map { mediaCardItem(from: $0) }, animated: animated)
+    }
+
+    private func popBrowseSubPage() {
+        subPageLoadTask?.cancel()
+        sectionContinuationTask?.cancel()
+        contentView.hideDetail()
+
+        guard let snapshot = browseSubPageStack.popLast() else {
+            exitAllBrowseSubPages()
+            return
+        }
+
+        if snapshot.wasSubPage {
+            activeSubPageTitle = snapshot.title
+            activeSubPageSections = snapshot.sections
+            activeSubPageSectionIndex = snapshot.sectionIndex
+            activeSubPageRoute = snapshot.route
+            activeSubPageNextCursor = snapshot.nextPageCursor
+            topBar.setSubPageMode(true, title: snapshot.title)
+            if snapshot.sections.count > 1 {
+                let cats = snapshot.sections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                sidebar.setCategories(cats, selectedIndex: min(snapshot.sectionIndex, max(0, cats.count - 1)))
+            }
+            contentView.setColumnCountOverride(snapshot.columnCountOverride)
+            layoutViews()
+            contentView.setTitle(snapshot.contentTitle)
+            applySectionActions(for: currentActiveBrowseSection())
+            contentView.displayItems(snapshot.items, animated: false)
+            contentView.restoreScrollOrigin(snapshot.scrollOrigin)
+        } else {
+            activeSubPageTitle = ""
+            activeSubPageSections = []
+            activeSubPageSectionIndex = 0
+            activeSubPageRoute = nil
+            activeSubPageNextCursor = nil
+            topBar.setSubPageMode(false)
+            syncTopBarSubTagState(animated: false)
+            let cats = categoriesForTab(snapshot.tabIndex)
+            sidebar.setCategories(cats, selectedIndex: min(snapshot.categoryIndex, max(0, cats.count - 1)))
+            contentView.setColumnCountOverride(snapshot.columnCountOverride)
+            layoutViews()
+            contentView.setTitle(snapshot.contentTitle)
+            applySectionActions(for: currentActiveBrowseSection())
+            contentView.displayItems(snapshot.items, animated: false)
+            contentView.restoreScrollOrigin(snapshot.scrollOrigin)
+        }
+    }
+
+    private func exitAllBrowseSubPages() {
+        subPageLoadTask?.cancel()
+        browseSubPageStack.removeAll()
+        activeSubPageTitle = ""
+        activeSubPageSections = []
+        activeSubPageSectionIndex = 0
+        activeSubPageRoute = nil
+        activeSubPageNextCursor = nil
+        topBar.setSubPageMode(false)
+        contentView.setColumnCountOverride(nil)
+        syncTopBarSubTagState(animated: false)
+        layoutViews()
     }
 
     private func tabTitle(_ index: Int) -> String {
@@ -1749,6 +2369,15 @@ open class LibraryWindowController: NSWindowController {
             }
 
         case .song, .chart:
+            if item.providerID == ProviderID.youtubeMusic.rawValue && item.track == nil && item.type == .chart {
+                let route = BrowseRoute(
+                    providerID: .youtubeMusic,
+                    scope: item.scope ?? .catalog(region: nil),
+                    kind: .section(id: item.id, title: item.title)
+                )
+                pushBrowseSubPage(route: route, title: item.title)
+                return
+            }
             let playableItems = contentView.displayedItems.filter { $0.type == .song || $0.type == .chart }
             let origin = currentBrowseOrigin(for: item)
             let entries: [QueueEntry] = playableItems.map { it in

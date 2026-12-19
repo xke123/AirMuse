@@ -35,6 +35,7 @@ public struct PlatformDescriptor: Sendable, Hashable, Identifiable {
 public protocol PlatformBrowseProvider: Sendable {
     var providerID: ProviderID { get }
     func fetchBrowsePage(route: BrowseRoute, session: SessionContext?) async throws -> BrowsePageModel
+    func fetchNextBrowsePage(cursor: PageCursor, session: SessionContext?) async throws -> BrowsePageModel
     func fetchSectionPage(cursor: PageCursor, session: SessionContext?) async throws -> BrowseSectionModel
     func fetchCollectionTracks(identity: ResourceIdentity, cursor: PageCursor?, session: SessionContext?) async throws -> CollectionTrackPage
     func fetchArtistDetail(identity: ResourceIdentity, session: SessionContext?) async throws -> MusicArtistDetail
@@ -44,6 +45,9 @@ public protocol PlatformBrowseProvider: Sendable {
 }
 
 public extension PlatformBrowseProvider {
+    func fetchNextBrowsePage(cursor: PageCursor, session: SessionContext?) async throws -> BrowsePageModel {
+        throw MusicProviderError.unsupported
+    }
     func fetchArtistStation(artistID: String, scope: ResourceScope) async throws -> MusicStation? {
         throw MusicProviderError.unsupported
     }

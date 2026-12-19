@@ -13,6 +13,8 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     private let glassView = NSGlassEffectView(frame: .zero)
 
     public var onTabSelected: ((Int) -> Void)?
+    public var onSubTagExpandToggle: (() -> Void)?
+    public var onSubTagClear: (() -> Void)?
     public var onRefresh: (() -> Void)?
     public var onToggleLayout: (() -> Void)?
     public var onSearchQuery: ((String, Int) -> Void)?
@@ -20,6 +22,8 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public var onSearchModeChanged: ((Bool) -> Void)?
     public var onArtistBack: (() -> Void)?
     public var onArtistPlayTop: (() -> Void)?
+    public var onSubPageBack: (() -> Void)?
+    public var onSubPageAction: (() -> Void)?
     public var onToggleLog: (() -> Void)?
     public var onToggleAccount: (() -> Void)?
     public var onClose: (() -> Void)?
@@ -27,15 +31,21 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public private(set) var selectedTabIndex: Int = 0
     public private(set) var isSearchMode: Bool = false
     public private(set) var isArtistMode: Bool = false
+    public private(set) var isSubPageMode: Bool = false
     public private(set) var is2Col: Bool = true
     public var currentSearchScope: Int { currentScope }
     public var currentSearchText: String { searchField.stringValue }
+
+    /// Frame of the active primary tab pill in `LibraryTopBarView` coordinates.
+    public var activeTabAnchorFrame: NSRect {
+        tabControl.convert(tabControl.activeTabFrame, to: self)
+    }
 
     // MARK: - Subviews: Navigation Mode
 
     private let navContainer = NSView()
     private let refreshButton = NSButton()
-    private let tabSegment = NSSegmentedControl()
+    private let tabControl = MorphingTabSegmentView()
     private let layoutButton = NSButton()
     private let searchButton = NSButton()
     private let logButton = NSButton()
@@ -69,6 +79,18 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     private let artistTitleLabel = NSTextField(labelWithString: "")
     private let artistPlayButton = NSButton()
 
+    // MARK: - Subviews: Sub-Page Mode (3 Liquid Glass Capsules: Back | Title | Layout)
+
+    private let subPageContainer = NSView()
+    private let subPageGlassContainer = NSGlassEffectContainerView(frame: .zero)
+    private let subPageBackCapsuleGlass = NSGlassEffectView(frame: .zero)
+    private let subPageTitleCapsuleGlass = NSGlassEffectView(frame: .zero)
+    private let subPageTitleWrapper = NSView()
+    private let subPageActionCapsuleGlass = NSGlassEffectView(frame: .zero)
+    private let subPageBackButton = NSButton()
+    private let subPageTitleLabel = NSTextField(labelWithString: "")
+    private let subPageActionButton = NSButton()
+
     private let topBarMotionID = "LibraryTopBar-\(UUID().uuidString)"
     private var debounceTask: Task<Void, Never>?
     private var currentScope: Int = 0
@@ -81,6 +103,7 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         setupNavMode()
         setupSearchMode()
         setupArtistMode()
+        setupSubPageMode()
         setSearchMode(false, animated: false)
         updateLayoutIcon(is2Col: true)
     }
@@ -91,6 +114,7 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         setupNavMode()
         setupSearchMode()
         setupArtistMode()
+        setupSubPageMode()
         setSearchMode(false, animated: false)
         updateLayoutIcon(is2Col: true)
     }
@@ -121,18 +145,23 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         configureIconButton(refreshButton, symbolName: "arrow.clockwise", tooltip: "刷新数据", action: #selector(refreshClicked))
         navContainer.addSubview(refreshButton)
 
-        // Center Tab Group: [主页, 新发现, 广播, 资料库, 歌单]
-        let tabs = ["主页", "新发现", "广播", "资料库", "歌单"]
-        tabSegment.segmentCount = tabs.count
-        for (i, t) in tabs.enumerated() {
-            tabSegment.setLabel(t, forSegment: i)
+        // Center Morphing Tab Group: [主页, 新发现, 广播, 资料库, 歌单]
+        tabControl.setTabs(["主页", "新发现", "广播", "资料库", "歌单"], selectedIndex: 0)
+        tabControl.onSelectTab = { [weak self] index in
+            guard let self else { return }
+            self.selectedTabIndex = index
+            self.tabControl.selectTab(index, animated: true)
+            self.needsLayout = true
+            self.layoutSubtreeIfNeeded()
+            self.onTabSelected?(index)
         }
-        tabSegment.selectedSegment = 0
-        tabSegment.segmentStyle = .capsule
-        tabSegment.target = self
-        tabSegment.action = #selector(tabChanged(_:))
-        tabSegment.font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
-        navContainer.addSubview(tabSegment)
+        tabControl.onToggleSubTagExpand = { [weak self] in
+            self?.onSubTagExpandToggle?()
+        }
+        tabControl.onClearSubTag = { [weak self] in
+            self?.onSubTagClear?()
+        }
+        navContainer.addSubview(tabControl)
 
         // Layout Toggle (⚏ / ☰)
         configureIconButton(layoutButton, symbolName: "square.grid.2x2", tooltip: "切换单栏 / 双栏 (⚏)", action: #selector(layoutClicked))
@@ -235,6 +264,37 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         artistPlayCapsuleGlass.contentView = artistPlayButton
     }
 
+    // MARK: - Setup Sub-Page Mode
+
+    private func setupSubPageMode() {
+        subPageContainer.wantsLayer = true
+        subPageContainer.isHidden = true
+        addSubview(subPageContainer)
+
+        subPageGlassContainer.spacing = 6
+        subPageContainer.addSubview(subPageGlassContainer)
+
+        subPageBackCapsuleGlass.style = .regular
+        subPageTitleCapsuleGlass.style = .regular
+        subPageActionCapsuleGlass.style = .regular
+        subPageGlassContainer.addSubview(subPageBackCapsuleGlass)
+        subPageGlassContainer.addSubview(subPageTitleCapsuleGlass)
+        subPageGlassContainer.addSubview(subPageActionCapsuleGlass)
+
+        configureIconButton(subPageBackButton, symbolName: "chevron.backward", tooltip: "返回上一页 (Esc)", action: #selector(subPageBackClicked))
+        subPageBackCapsuleGlass.contentView = subPageBackButton
+
+        subPageTitleLabel.font = NSFont.systemFont(ofSize: 13.0, weight: .semibold)
+        subPageTitleLabel.textColor = NSColor(white: 0.96, alpha: 1.0)
+        subPageTitleLabel.alignment = .center
+        subPageTitleLabel.lineBreakMode = .byTruncatingTail
+        subPageTitleWrapper.addSubview(subPageTitleLabel)
+        subPageTitleCapsuleGlass.contentView = subPageTitleWrapper
+
+        configureIconButton(subPageActionButton, symbolName: "rectangle.grid.1x2", tooltip: "切换网格 / 单栏列表", action: #selector(subPageActionClicked))
+        subPageActionCapsuleGlass.contentView = subPageActionButton
+    }
+
     private func configureIconButton(_ btn: NSButton, symbolName: String, tooltip: String, action: Selector) {
         btn.bezelStyle = .regularSquare
         btn.isBordered = false
@@ -275,11 +335,15 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         let layoutX = searchButton.frame.minX - 4 - btnSize
         layoutButton.frame = NSRect(x: layoutX, y: (h - btnSize) / 2, width: btnSize, height: btnSize)
 
-        // Center: Tab Segment strictly centered between the window edges
-        let tabH: CGFloat = 26
-        let tabW = min(265.0, max(50.0, w - (padding + btnSize * 2 + 12) * 2))
-        let tabX = (w - tabW) / 2
-        tabSegment.frame = NSRect(x: tabX, y: (h - tabH) / 2, width: tabW, height: tabH)
+        // Center: Morphing Tab Control spanning actual available width between refresh and layout buttons
+        let tabH: CGFloat = 27
+        let leftLimit = refreshButton.frame.maxX + 6
+        let rightLimit = layoutButton.frame.minX - 6
+        let maxCenterW = max(80.0, rightLimit - leftLimit)
+        let desiredW = tabControl.preferredWidth(maxWidth: maxCenterW)
+        let centeredX = floor((w - desiredW) * 0.5)
+        let clampedX = min(max(leftLimit, centeredX), max(leftLimit, rightLimit - desiredW))
+        tabControl.frame = NSRect(x: clampedX, y: (h - tabH) * 0.5, width: desiredW, height: tabH)
 
         // Search Mode Layout: 3 capsules (Back | SearchField | Scope)
         let gap: CGFloat = 6
@@ -314,35 +378,95 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         artistTitleLabel.frame = NSRect(x: 10, y: (h - 18) * 0.5, width: max(20, titleCapW - 20), height: 18)
         artistPlayCapsuleGlass.frame = NSRect(x: backW + gap + titleCapW + gap, y: 0, width: playW, height: h)
         artistPlayCapsuleGlass.cornerRadius = h * 0.5
+
+        // Sub-Page Mode Layout: 3 Liquid Glass capsules (Back | Title | LayoutToggle)
+        subPageContainer.frame = bounds
+        subPageGlassContainer.frame = bounds
+        let actionW: CGFloat = h
+        let subTitleCapW = max(60, w - backW - actionW - gap * 2)
+        subPageBackCapsuleGlass.frame = NSRect(x: 0, y: 0, width: backW, height: h)
+        subPageBackCapsuleGlass.cornerRadius = h * 0.5
+        subPageTitleCapsuleGlass.frame = NSRect(x: backW + gap, y: 0, width: subTitleCapW, height: h)
+        subPageTitleCapsuleGlass.cornerRadius = h * 0.5
+        subPageTitleWrapper.frame = NSRect(x: 0, y: 0, width: subTitleCapW, height: h)
+        subPageTitleLabel.frame = NSRect(x: 10, y: (h - 18) * 0.5, width: max(20, subTitleCapW - 20), height: 18)
+        subPageActionCapsuleGlass.frame = NSRect(x: backW + gap + subTitleCapW + gap, y: 0, width: actionW, height: h)
+        subPageActionCapsuleGlass.cornerRadius = h * 0.5
     }
 
     // MARK: - Public State Controls
 
     public var currentTabTitles: [String] {
-        (0..<tabSegment.segmentCount).compactMap { tabSegment.label(forSegment: $0) }
+        tabControl.titles
     }
 
     public func setTabTitles(_ titles: [String], selectedIndex: Int = 0) {
         guard !titles.isEmpty else { return }
-        tabSegment.segmentCount = titles.count
-        for (i, title) in titles.enumerated() {
-            tabSegment.setLabel(title, forSegment: i)
-        }
         let clamped = min(max(0, selectedIndex), titles.count - 1)
         selectedTabIndex = clamped
-        tabSegment.selectedSegment = clamped
+        tabControl.setTabs(titles, selectedIndex: clamped)
         needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     public func selectTab(index: Int) {
-        guard index >= 0 && index < tabSegment.segmentCount else { return }
+        guard index >= 0 && index < tabControl.titles.count else { return }
         selectedTabIndex = index
-        tabSegment.selectedSegment = index
+        tabControl.selectTab(index, animated: true)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    public func setActiveTabSubTagState(
+        hasSubTags: Bool,
+        selectedSubTagTitle: String?,
+        isExpanded: Bool,
+        animated: Bool = true
+    ) {
+        tabControl.setSubTagState(
+            hasSubTags: hasSubTags,
+            selectedTitle: selectedSubTagTitle,
+            isExpanded: isExpanded,
+            animated: animated
+        )
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    public func setSubPageMode(_ active: Bool, title: String = "", animated: Bool = true) {
+        isSubPageMode = active
+        if active {
+            subPageTitleLabel.stringValue = title
+            glassView.isHidden = true
+            navContainer.isHidden = true
+            searchContainer.isHidden = true
+            artistContainer.isHidden = true
+            subPageContainer.isHidden = false
+            subPageContainer.alphaValue = 1.0
+        } else {
+            subPageContainer.isHidden = true
+            if isArtistMode {
+                glassView.isHidden = true
+                navContainer.isHidden = true
+                searchContainer.isHidden = true
+                artistContainer.isHidden = false
+                artistContainer.alphaValue = 1.0
+            } else {
+                artistContainer.isHidden = true
+                glassView.isHidden = isSearchMode
+                navContainer.isHidden = isSearchMode
+                navContainer.alphaValue = isSearchMode ? 0.0 : 1.0
+                searchContainer.isHidden = !isSearchMode
+                searchContainer.alphaValue = isSearchMode ? 1.0 : 0.0
+            }
+        }
     }
 
     public func setArtistMode(_ active: Bool, artistName: String = "", animated: Bool = true) {
         isArtistMode = active
         if active {
+            isSubPageMode = false
+            subPageContainer.isHidden = true
             artistTitleLabel.stringValue = artistName
             glassView.isHidden = true
             navContainer.isHidden = true
@@ -351,17 +475,26 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
             artistContainer.alphaValue = 1.0
         } else {
             artistContainer.isHidden = true
-            glassView.isHidden = isSearchMode
-            navContainer.isHidden = isSearchMode
-            navContainer.alphaValue = isSearchMode ? 0.0 : 1.0
-            searchContainer.isHidden = !isSearchMode
-            searchContainer.alphaValue = isSearchMode ? 1.0 : 0.0
+            if isSubPageMode {
+                glassView.isHidden = true
+                navContainer.isHidden = true
+                searchContainer.isHidden = true
+                subPageContainer.isHidden = false
+            } else {
+                glassView.isHidden = isSearchMode
+                navContainer.isHidden = isSearchMode
+                navContainer.alphaValue = isSearchMode ? 0.0 : 1.0
+                searchContainer.isHidden = !isSearchMode
+                searchContainer.alphaValue = isSearchMode ? 1.0 : 0.0
+            }
         }
     }
 
     public func setSearchMode(_ active: Bool, animated: Bool = true) {
         isArtistMode = false
+        isSubPageMode = false
         artistContainer.isHidden = true
+        subPageContainer.isHidden = true
         let wasActive = isSearchMode
         isSearchMode = active
         let key = TransitionKey(owner: topBarMotionID, channel: "searchMode")
@@ -447,9 +580,12 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         let tip = is2Col ? "切换为单栏列表 (☰)" : "切换为双栏卡片 (⚏)"
         let cfg = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         if let img = NSImage(systemSymbolName: iconName, accessibilityDescription: tip) {
-            layoutButton.image = img.withSymbolConfiguration(cfg)
+            let configured = img.withSymbolConfiguration(cfg)
+            layoutButton.image = configured
+            subPageActionButton.image = configured
         }
         layoutButton.toolTip = tip
+        subPageActionButton.toolTip = tip
     }
 
     // MARK: - Actions
@@ -458,15 +594,20 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         onRefresh?()
     }
 
-    @objc private func tabChanged(_ sender: NSSegmentedControl) {
-        selectedTabIndex = sender.selectedSegment
-        onTabSelected?(selectedTabIndex)
-    }
-
     @objc private func layoutClicked() {
         is2Col.toggle()
         updateLayoutIcon(is2Col: is2Col)
         onToggleLayout?()
+    }
+
+    @objc private func subPageBackClicked() {
+        onSubPageBack?()
+    }
+
+    @objc private func subPageActionClicked() {
+        is2Col.toggle()
+        updateLayoutIcon(is2Col: is2Col)
+        onSubPageAction?()
     }
 
     @objc private func artistBackClicked() {

@@ -154,6 +154,120 @@ struct MultiPlatformFlowTests {
         #expect(topBar.selectedTabIndex == 0)
     }
 
+    @Test("Morphing tab capsule expands rightward for secondary tag and BrowseSubTagExpandView toggles cleanly")
+    func morphingTabAndSubTagExpandPanel() {
+        let topBar = LibraryTopBarView(frame: NSRect(x: 0, y: 0, width: 420, height: 34))
+        topBar.setTabTitles(["首页", "探索", "媒体库"], selectedIndex: 0)
+        topBar.layoutSubtreeIfNeeded()
+        let baseWidth = topBar.activeTabAnchorFrame.width
+
+        topBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: nil, isExpanded: false, animated: false)
+        topBar.layoutSubtreeIfNeeded()
+        let caretWidth = topBar.activeTabAnchorFrame.width
+        #expect(caretWidth >= baseWidth)
+
+        topBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: "专注", isExpanded: false, animated: false)
+        topBar.layoutSubtreeIfNeeded()
+        let expandedWidth = topBar.activeTabAnchorFrame.width
+        #expect(expandedWidth > caretWidth)
+
+        topBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: "休闲放松", isExpanded: false, animated: false)
+        topBar.layoutSubtreeIfNeeded()
+        let fullRelaxWidth = topBar.activeTabAnchorFrame.width
+        let expectedMinTextW = ceil(("休闲放松" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.0, weight: .medium)]).width)
+        let expectedMinHomeW = ceil(("首页" as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.0, weight: .semibold)]).width)
+        #expect(fullRelaxWidth >= expectedMinHomeW + expectedMinTextW + 24)
+
+        topBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: nil, isExpanded: false, animated: false)
+        topBar.layoutSubtreeIfNeeded()
+        #expect(topBar.activeTabAnchorFrame.width <= expandedWidth)
+
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 480))
+        let expand = BrowseSubTagExpandView(frame: host.bounds)
+        host.addSubview(expand)
+        let route1 = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "US"), kind: .chip(tabID: "home", browseID: "FEmusic_home", params: "p1", title: "专注"))
+        let route2 = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: "US"), kind: .chip(tabID: "home", browseID: "FEmusic_home", params: "p2", title: "休闲放松"))
+        let chips = [
+            BrowseChipModel(id: "c1", title: "专注", route: route1),
+            BrowseChipModel(id: "c2", title: "休闲放松", route: route2)
+        ]
+        expand.configure(tabTitle: "首页", chips: chips, selectedChipID: nil)
+        let panelFrame = expand.preferredPanelFrame(in: host.bounds, topY: 46)
+        #expect(abs(panelFrame.maxY - (host.bounds.height - 46)) < 0.5)
+        expand.setExpanded(true, anchorRect: NSRect(x: 100, y: 10, width: 70, height: 27), topY: 46, animated: false)
+        #expect(expand.isExpanded == true)
+        #expect(expand.isHidden == false)
+
+        expand.setExpanded(false, anchorRect: NSRect(x: 100, y: 10, width: 70, height: 27), animated: false)
+        #expect(expand.isExpanded == false)
+        #expect(expand.isHidden == true)
+
+        // Sub-page 3-capsule mode
+        topBar.setSubPageMode(true, title: "新曲上线", animated: false)
+        #expect(topBar.isSubPageMode == true)
+        topBar.setSubPageMode(false, animated: false)
+        #expect(topBar.isSubPageMode == false)
+
+        // Full untruncated width for "轻松愉悦" and "排行榜" on standard 396pt bar
+        let standardBar = LibraryTopBarView(frame: NSRect(x: 0, y: 0, width: 396, height: 34))
+        standardBar.setTabTitles(["首页", "探索", "媒体库"], selectedIndex: 0)
+        standardBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: "轻松愉悦", isExpanded: false, animated: false)
+        standardBar.layoutSubtreeIfNeeded()
+        #expect(standardBar.activeTabAnchorFrame.width >= 100)
+
+        standardBar.selectTab(index: 1)
+        standardBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: "排行榜", isExpanded: false, animated: false)
+        standardBar.layoutSubtreeIfNeeded()
+        #expect(standardBar.activeTabAnchorFrame.width >= 90)
+
+        // Switching to "媒体库" leaves no trailing empty track gap
+        standardBar.selectTab(index: 2)
+        standardBar.setActiveTabSubTagState(hasSubTags: true, selectedSubTagTitle: nil, isExpanded: false, animated: false)
+        standardBar.layoutSubtreeIfNeeded()
+        let tabControlFrame = standardBar.activeTabAnchorFrame
+        let rawTotalW = MorphingTabSegmentView(frame: NSRect(x: 0, y: 0, width: 280, height: 27))
+        rawTotalW.setTabs(["首页", "探索", "媒体库"], selectedIndex: 2)
+        rawTotalW.setSubTagState(hasSubTags: true, selectedTitle: nil, isExpanded: false, animated: false)
+        let expectedW = rawTotalW.preferredWidth(maxWidth: 280)
+        #expect(expectedW >= tabControlFrame.width)
+        #expect(tabControlFrame.width >= 55)
+
+        // Country filter menu button visibility on LibraryContentView
+        let contentView = LibraryContentView(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
+        #expect(contentView.isFilterMenuVisible == false)
+        contentView.setFilterMenu(title: "日本")
+        #expect(contentView.isFilterMenuVisible == true)
+        contentView.setFilterMenu(title: nil)
+        #expect(contentView.isFilterMenuVisible == false)
+
+        // ChartCountryExpandView morphs to 1/2 content display height
+        let countryExpand = ChartCountryExpandView(frame: host.bounds)
+        host.addSubview(countryExpand)
+        let chartOpts = [
+            BrowseFilterOption(id: "ZZ", title: "全球", isSelected: false, route: route1),
+            BrowseFilterOption(id: "JP", title: "日本", isSelected: true, route: route2),
+            BrowseFilterOption(id: "US", title: "美国", isSelected: false, route: route1)
+        ]
+        countryExpand.configure(options: chartOpts)
+        let contentArea = NSRect(x: 120, y: 0, width: 290, height: 420)
+        let expandedRect = countryExpand.preferredExpandedFrame(
+            anchorInSelf: NSRect(x: 320, y: 390, width: 76, height: 22),
+            contentDisplayRectInSelf: contentArea
+        )
+        #expect(abs(expandedRect.height - round(contentArea.height * 0.5)) < 1.0)
+        countryExpand.setExpanded(
+            true,
+            anchorInSuperview: NSRect(x: 320, y: 68, width: 76, height: 22),
+            contentDisplayRectInSuperview: NSRect(x: 120, y: 60, width: 290, height: 420),
+            animated: false
+        )
+        #expect(countryExpand.isExpanded == true)
+        #expect(countryExpand.isHidden == false)
+        countryExpand.setExpanded(false, animated: false)
+        #expect(countryExpand.isExpanded == false)
+        #expect(countryExpand.isHidden == true)
+    }
+
     // MARK: - Helpers
 
     private func hasNonTransparentPixels(_ image: NSImage, pixelSize: Int) -> Bool {

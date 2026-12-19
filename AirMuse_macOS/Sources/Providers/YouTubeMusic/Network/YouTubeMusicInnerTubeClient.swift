@@ -18,12 +18,20 @@ public actor YouTubeMusicInnerTubeClient {
         self.credentialProvider = credentialProvider
     }
 
-    public func browse(browseId: String, params: String? = nil) async throws -> Data {
+    public func browse(
+        browseId: String,
+        params: String? = nil,
+        formData: [String: Any]? = nil,
+        glOverride: String? = nil
+    ) async throws -> Data {
         var body: [String: Any] = ["browseId": browseId]
         if let params, !params.isEmpty {
             body["params"] = params
         }
-        return try await post(endpoint: "browse", queryItems: [], body: body)
+        if let formData, !formData.isEmpty {
+            body["formData"] = formData
+        }
+        return try await post(endpoint: "browse", queryItems: [], body: body, glOverride: glOverride)
     }
 
     public func browseContinuation(_ token: String) async throws -> Data {
@@ -54,7 +62,7 @@ public actor YouTubeMusicInnerTubeClient {
 
     // MARK: - Core POST
 
-    private func post(endpoint: String, queryItems: [URLQueryItem], body: [String: Any]) async throws -> Data {
+    private func post(endpoint: String, queryItems: [URLQueryItem], body: [String: Any], glOverride: String? = nil) async throws -> Data {
         guard let creds = await credentialProvider(), !creds.cookieHeader.isEmpty else {
             throw CoreError.userCredentialInvalid
         }
@@ -65,7 +73,7 @@ public actor YouTubeMusicInnerTubeClient {
 
         let normalizedCookie = YouTubeMusicCookieAuth.normalizeCookieHeader(creds.cookieHeader)
         let authHeader = YouTubeMusicCookieAuth.buildSapisidHash(sapisid: sapisid)
-        let region = Self.resolveRegion(creds.storefront)
+        let region = Self.resolveRegion(glOverride ?? creds.storefront)
 
         var comps = URLComponents(string: "\(YouTubeMusicCookieAuth.origin)/youtubei/v1/\(endpoint)")
         var q = queryItems

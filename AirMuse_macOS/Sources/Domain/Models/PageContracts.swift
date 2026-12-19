@@ -79,6 +79,9 @@ public struct BrowseTabDescriptor: Sendable, Hashable, Codable, Identifiable {
 public struct BrowseRoute: Sendable, Hashable, Codable {
     public enum Kind: Sendable, Hashable, Codable {
         case tab(id: String)
+        case chip(tabID: String, browseID: String, params: String?, title: String)
+        case chartCountry(tabID: String, browseID: String, countryCode: String, title: String)
+        case browseTarget(browseID: String, params: String?, title: String)
         case section(id: String, title: String?)
         case search(query: String, scope: String?)
         case detail(ResourceIdentity)
@@ -93,6 +96,33 @@ public struct BrowseRoute: Sendable, Hashable, Codable {
         self.scope = scope
         self.kind = kind
     }
+}
+
+public struct BrowseChipModel: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isSelected: Bool
+    public let route: BrowseRoute
+    public let deselectRoute: BrowseRoute?
+
+    public init(
+        id: String,
+        title: String,
+        isSelected: Bool = false,
+        route: BrowseRoute,
+        deselectRoute: BrowseRoute? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.isSelected = isSelected
+        self.route = route
+        self.deselectRoute = deselectRoute
+    }
+}
+
+public enum BrowseSectionAction: Sendable, Hashable, Codable {
+    case browseMore(title: String, route: BrowseRoute)
+    case playAll(title: String, playlistID: String?, videoID: String?, params: String?)
 }
 
 public struct MediaCardModel: Sendable, Hashable, Identifiable {
@@ -130,12 +160,44 @@ public struct BrowseSectionModel: Sendable, Identifiable {
     public let title: String
     public let items: [MediaCardModel]
     public let nextCursor: PageCursor?
+    public let action: BrowseSectionAction?
 
-    public init(id: String, title: String, items: [MediaCardModel], nextCursor: PageCursor? = nil) {
+    public init(
+        id: String,
+        title: String,
+        items: [MediaCardModel],
+        nextCursor: PageCursor? = nil,
+        action: BrowseSectionAction? = nil
+    ) {
         self.id = id
         self.title = title
         self.items = items
         self.nextCursor = nextCursor
+        self.action = action
+    }
+}
+
+public struct BrowseFilterOption: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let isSelected: Bool
+    public let route: BrowseRoute
+
+    public init(id: String, title: String, isSelected: Bool = false, route: BrowseRoute) {
+        self.id = id
+        self.title = title
+        self.isSelected = isSelected
+        self.route = route
+    }
+}
+
+public struct BrowseFilterMenuModel: Sendable, Hashable, Codable {
+    public let title: String
+    public let options: [BrowseFilterOption]
+
+    public init(title: String, options: [BrowseFilterOption]) {
+        self.title = title
+        self.options = options
     }
 }
 
@@ -143,10 +205,23 @@ public struct BrowsePageModel: Sendable {
     public let route: BrowseRoute
     public let title: String
     public let sections: [BrowseSectionModel]
+    public let chips: [BrowseChipModel]
+    public let nextPageCursor: PageCursor?
+    public let filterMenu: BrowseFilterMenuModel?
 
-    public init(route: BrowseRoute, title: String, sections: [BrowseSectionModel]) {
+    public init(
+        route: BrowseRoute,
+        title: String,
+        sections: [BrowseSectionModel],
+        chips: [BrowseChipModel] = [],
+        nextPageCursor: PageCursor? = nil,
+        filterMenu: BrowseFilterMenuModel? = nil
+    ) {
         self.route = route
         self.title = title
         self.sections = sections
+        self.chips = chips
+        self.nextPageCursor = nextPageCursor
+        self.filterMenu = filterMenu
     }
 }

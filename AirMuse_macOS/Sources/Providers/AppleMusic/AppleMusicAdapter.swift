@@ -123,6 +123,9 @@ public final class AppleMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @
             }
             return BrowsePageModel(route: route, title: "搜索: \(query)", sections: sections)
 
+        case .chip, .browseTarget, .chartCountry:
+            return BrowsePageModel(route: route, title: "", sections: [])
+
         case .section(let id, let title):
             return BrowsePageModel(route: route, title: title ?? id, sections: [])
 
