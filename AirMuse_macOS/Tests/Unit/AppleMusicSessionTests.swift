@@ -550,4 +550,26 @@ struct AppleMusicSessionTests {
 
         try? FileManager.default.removeItem(at: tempDir)
     }
+
+    @Test func testExtractPersonalNameFromCuratorName() {
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "小可的 Apple Music") == "小可")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "小可的Apple Music") == "小可")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "小可的 Apple Music 精选") == "小可")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "Xiaoke's Apple Music") == "Xiaoke")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "Xiaoke’s Apple Music") == "Xiaoke")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "Apple Music for Xiaoke") == "Xiaoke")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "Apple Music") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: "") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromCuratorName: nil) == nil)
+
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "小可的电台") == "小可")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "Xiaoke's Station") == "Xiaoke")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "Xiaoke’s Station") == "Xiaoke")
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "探索电台") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "我的电台") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "个人电台") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "Apple Music Station") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: "") == nil)
+        #expect(AppleMusicAmpClient.extractPersonalName(fromStationName: nil) == nil)
+    }
 }

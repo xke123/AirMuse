@@ -43,7 +43,9 @@ open class PlayerWindow: NSPanel {
     }
 
     private func setupContextMenu() {
-        let menu = NSMenu(title: "乐志")
+        let appName = BrandLogoRenderer.localizedAppName()
+        let isZh = BrandLogoRenderer.isChinesePreferred()
+        let menu = NSMenu(title: appName)
         menu.addItem(NSMenuItem(title: "切换迷你模式", action: #selector(toggleMiniAction), keyEquivalent: "m"))
 
         let topItem = NSMenuItem(title: "总在最前", action: #selector(toggleTopMostAction), keyEquivalent: "t")
@@ -83,7 +85,11 @@ open class PlayerWindow: NSPanel {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "打开诊断日志 (⌥⌘L)", action: #selector(toggleLogAction), keyEquivalent: "l"))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "退出乐志", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(
+            title: isZh ? "退出\(appName)" : "Quit \(appName)",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        ))
 
         contentView?.menu = menu
         refreshMenuStates()

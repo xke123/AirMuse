@@ -39,20 +39,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
+        let appName = BrandLogoRenderer.localizedAppName()
+        let isZh = BrandLogoRenderer.isChinesePreferred()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
             button.image = BrandLogoRenderer.makeMenuBarTemplateImage()
-            button.toolTip = "乐志"
+            button.toolTip = appName
         }
 
         let menu = NSMenu()
-        let showItem = NSMenuItem(title: "显示乐志", action: #selector(activateApp), keyEquivalent: "")
+        let showItem = NSMenuItem(
+            title: isZh ? "显示\(appName)" : "Show \(appName)",
+            action: #selector(activateApp),
+            keyEquivalent: ""
+        )
         showItem.target = self
         menu.addItem(showItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出乐志", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(
+            title: isZh ? "退出\(appName)" : "Quit \(appName)",
+            action: #selector(quitApp),
+            keyEquivalent: "q"
+        )
         quitItem.target = self
         menu.addItem(quitItem)
 

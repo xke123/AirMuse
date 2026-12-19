@@ -135,4 +135,15 @@ struct BrandLogoRendererTests {
         #expect(dEnd.topBarFrame == topBar)
         #expect(dEnd.bottomBarFrame == bottomBar)
     }
+
+    @Test("Localized app name switches between 乐志 (Chinese) and Music.log (English/other)")
+    func localizedAppNameMatchesSystemLanguage() {
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["zh-Hans-CN"]) == "乐志")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["zh-Hant-TW"]) == "乐志")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["zh-HK"]) == "乐志")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["en-US"]) == "Music.log")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["en"]) == "Music.log")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: ["ja-JP"]) == "Music.log")
+        #expect(BrandLogoRenderer.localizedAppName(preferredLanguages: []) == "Music.log")
+    }
 }

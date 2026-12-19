@@ -39,7 +39,9 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     }
 
     private let panel = GlassPanel()
-    private let titleLabel = NSTextField(labelWithString: "乐志 诊断中心")
+    private let titleLabel = NSTextField(labelWithString: BrandLogoRenderer.isChinesePreferred()
+        ? "\(BrandLogoRenderer.localizedAppName()) 诊断中心"
+        : "\(BrandLogoRenderer.localizedAppName()) Diagnostics")
     private let badgeLabel = NSTextField(labelWithString: "0 条")
 
     private let tabControl = NSSegmentedControl(labels: ["事件", "状态快照", "性能"], trackingMode: .selectOne, target: nil, action: nil)

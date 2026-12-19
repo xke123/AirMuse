@@ -158,4 +158,18 @@ struct SearchRedesignTests {
             }
         }
     }
+
+    @Test("Library top glass bar title font matches bottom glass bar origin label metrics")
+    func testTopBarTitleFontMatchesBottomBar() {
+        let f1x = LibraryWindowController.topBarTitleFont(forCapHeight: 15.0)
+        let f12x = LibraryWindowController.topBarTitleFont(forCapHeight: 18.0)
+        let f15x = LibraryWindowController.topBarTitleFont(forCapHeight: 22.5)
+
+        #expect(f1x.pointSize == 9.5)
+        #expect(f12x.pointSize == 10.5)
+        #expect(f15x.pointSize == 11.0)
+        #expect(f1x.fontDescriptor.symbolicTraits.contains(.bold) == false)
+        #expect(f12x.fontDescriptor.symbolicTraits.contains(.bold) == false)
+        #expect(f15x.fontDescriptor.symbolicTraits.contains(.bold) == false)
+    }
 }

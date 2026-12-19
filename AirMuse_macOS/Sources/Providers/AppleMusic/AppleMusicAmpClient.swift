@@ -186,16 +186,14 @@ public actor AppleMusicAmpClient {
             )
             if statusCode == 200 {
                 var storefrontId: String? = nil
-                var accountName: String? = nil
                 if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let dataArr = json["data"] as? [[String: Any]],
                    let first = dataArr.first {
                     storefrontId = first["id"] as? String
-                    let attrs = first["attributes"] as? [String: Any]
-                    if let name = attrs?["name"] as? String, !name.isEmpty {
-                        accountName = name
-                    }
                 }
+                // `/v1/me/storefront` returns the region name (e.g. "中国大陆"), NOT the user's name.
+                // Resolve the real personal name separately via social profile / personalized playlist curator.
+                let accountName = await resolveUserProfileName(userToken: userToken, devToken: devToken)
                 return (true, storefrontId, accountName)
             } else if statusCode == 401 || statusCode == 403 {
                 throw AppleMusicSessionError.tokenVerificationFailed(statusCode: statusCode, message: "Apple 拒绝了该用户令牌或令牌已失效")
@@ -216,6 +214,165 @@ public actor AppleMusicAmpClient {
             }
             throw error
         }
+    }
+
+    private static let personalRecommendationsURLString = "https://amp-api.music.apple.com/v1/me/recommendations?art%5Burl%5D=f&displayFilter%5Bkind%5D=MusicCircleCoverShelf%2CMusicConcertsEmptyShelf%2CMusicCoverGrid%2CMusicCoverShelf%2CMusicNotesHeroShelf%2CMusicSocialCardShelf%2CMusicSuperHeroShelf&extend=editorialArtwork%2CeditorialVideo%2CplainEditorialCard%2CplainEditorialNotes&extend%5Bplaylists%5D=artistNames&extend%5Bstations%5D=airTime%2CsupportsAirTimeUpdates&fields%5Bartists%5D=name%2Cartwork%2Curl&format%5Bresources%5D=map&include%5Balbums%5D=artists&include%5Blibrary-playlists%5D=catalog&include%5Bpersonal-recommendation%5D=primary-content&include%5Bstations%5D=radio-show&l=zh-Hans-CN&meta%5Bstations%5D=inflectionPoints&name=listen-now&omit%5Bresource%5D=autos&platform=web&timezone=%2B08%3A00&types=activities%2Calbums%2Capple-curators%2Cartists%2Cconcerts%2Ccurators%2Ceditorial-items%2Clibrary-albums%2Clibrary-playlists%2Cmusic-movies%2Cmusic-videos%2Cplaylists%2Csocial-profiles%2Csocial-upsells%2Csongs%2Cstations%2Ctv-episodes%2Ctv-shows%2Cuploaded-audios%2Cuploaded-videos&with=friendsMix%2Clibrary%2Csocial"
+
+    /// Extracts a user's personal display name from personalized Apple Music playlist curator names
+    /// (e.g. "小可的 Apple Music" -> "小可", "小可的 Apple Music 精选" -> "小可", "Xiaoke's Apple Music" -> "Xiaoke").
+    public nonisolated static func extractPersonalName(fromCuratorName raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let suffixes = ["的 Apple Music", "的Apple Music", "'s Apple Music", "’s Apple Music"]
+        for suffix in suffixes {
+            if trimmed.lowercased().hasSuffix(suffix.lowercased()) {
+                let name = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty && name.lowercased() != "apple music" {
+                    return name
+                }
+            }
+        }
+        let markers = ["的 Apple", "的Apple"]
+        for marker in markers {
+            if let range = trimmed.range(of: marker, options: .caseInsensitive) {
+                let name = String(trimmed[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty && name.lowercased() != "apple music" {
+                    return name
+                }
+            }
+        }
+        let prefix = "apple music for "
+        if trimmed.lowercased().hasPrefix(prefix) {
+            let name = String(trimmed.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty && name.lowercased() != "apple music" {
+                return name
+            }
+        }
+        return nil
+    }
+
+    /// Extracts a user's personal display name from personalized Apple Music station names
+    /// (e.g. "小可的电台" -> "小可", "Xiaoke's Station" -> "Xiaoke").
+    public nonisolated static func extractPersonalName(fromStationName raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let zhSuffix = "的电台"
+        if trimmed.hasSuffix(zhSuffix) {
+            let name = String(trimmed.dropLast(zhSuffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rejected: Set<String> = [
+                "apple music", "精选", "个人", "探索", "发现", "我", "专属", "热门", "推荐", "猜你喜欢"
+            ]
+            if !name.isEmpty && !rejected.contains(name.lowercased()) {
+                return name
+            }
+            return nil
+        }
+        let enSuffixes = ["'s Station", "’s Station"]
+        for suffix in enSuffixes {
+            if trimmed.lowercased().hasSuffix(suffix.lowercased()) {
+                let name = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                let rejected: Set<String> = ["apple music", "discovery", "personal"]
+                if !name.isEmpty && !rejected.contains(name.lowercased()) {
+                    return name
+                }
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func makeProfileRequest(urlString: String, userToken: String, devToken: String) -> URLRequest? {
+        guard let url = URL(string: urlString) else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: 6.0)
+        req.setValue("Bearer \(devToken)", forHTTPHeaderField: "authorization")
+        req.setValue(userToken, forHTTPHeaderField: "music-user-token")
+        req.setValue("https://music.apple.com", forHTTPHeaderField: "origin")
+        req.setValue("https://music.apple.com/", forHTTPHeaderField: "referer")
+        req.setValue("zh-Hans-CN", forHTTPHeaderField: "accept-language")
+        return req
+    }
+
+    private nonisolated static func extractSocialProfileName(from json: [String: Any]) -> String? {
+        if let dataArr = json["data"] as? [[String: Any]] {
+            for item in dataArr {
+                if (item["type"] as? String)?.lowercased() == "social-profiles",
+                   let attrs = item["attributes"] as? [String: Any],
+                   let name = attrs["name"] as? String {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && trimmed.lowercased() != "apple music" {
+                        return trimmed
+                    }
+                }
+            }
+        }
+        if let resources = json["resources"] as? [String: Any],
+           let profiles = resources["social-profiles"] as? [String: Any] {
+            for key in profiles.keys.sorted() {
+                if let item = profiles[key] as? [String: Any],
+                   let attrs = item["attributes"] as? [String: Any],
+                   let name = attrs["name"] as? String {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && trimmed.lowercased() != "apple music" {
+                        return trimmed
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func extractPersonalNameFromRecommendations(from json: [String: Any]) -> String? {
+        // Priority 1: social-profiles attributes.name (top-level data or resources map)
+        if let name = extractSocialProfileName(from: json) {
+            return name
+        }
+
+        guard let resources = json["resources"] as? [String: Any] else {
+            return nil
+        }
+
+        // Priority 2: playlists and library-playlists attributes.curatorName
+        for resourceKey in ["playlists", "library-playlists"] {
+            if let map = resources[resourceKey] as? [String: Any] {
+                for key in map.keys.sorted() {
+                    if let item = map[key] as? [String: Any],
+                       let attrs = item["attributes"] as? [String: Any],
+                       let curator = attrs["curatorName"] as? String,
+                       let personal = extractPersonalName(fromCuratorName: curator) {
+                        return personal
+                    }
+                }
+            }
+        }
+
+        // Priority 3: stations attributes.name (e.g. "小可的电台")
+        if let stations = resources["stations"] as? [String: Any] {
+            for key in stations.keys.sorted() {
+                if let item = stations[key] as? [String: Any],
+                   let attrs = item["attributes"] as? [String: Any],
+                   let stationName = attrs["name"] as? String,
+                   let personal = extractPersonalName(fromStationName: stationName) {
+                    return personal
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private func resolveUserProfileName(userToken: String, devToken: String) async -> String? {
+        guard let req = makeProfileRequest(
+            urlString: Self.personalRecommendationsURLString,
+            userToken: userToken,
+            devToken: devToken
+        ), let (data, resp) = try? await session.data(for: req),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return Self.extractPersonalNameFromRecommendations(from: json)
     }
 
     // MARK: - Dynamic Developer Token Auto-Discovery
@@ -602,7 +759,7 @@ public actor AppleMusicAmpClient {
 
     public func fetchPersonalRecommendations(generation: Int? = nil) async throws -> [AmpCategory] {
         guard userToken != nil else { return [] }
-        guard let url = URL(string: "https://amp-api.music.apple.com/v1/me/recommendations?art%5Burl%5D=f&displayFilter%5Bkind%5D=MusicCircleCoverShelf%2CMusicConcertsEmptyShelf%2CMusicCoverGrid%2CMusicCoverShelf%2CMusicNotesHeroShelf%2CMusicSocialCardShelf%2CMusicSuperHeroShelf&extend=editorialArtwork%2CeditorialVideo%2CplainEditorialCard%2CplainEditorialNotes&extend%5Bplaylists%5D=artistNames&extend%5Bstations%5D=airTime%2CsupportsAirTimeUpdates&fields%5Bartists%5D=name%2Cartwork%2Curl&format%5Bresources%5D=map&include%5Balbums%5D=artists&include%5Blibrary-playlists%5D=catalog&include%5Bpersonal-recommendation%5D=primary-content&include%5Bstations%5D=radio-show&l=zh-Hans-CN&meta%5Bstations%5D=inflectionPoints&name=listen-now&omit%5Bresource%5D=autos&platform=web&timezone=%2B08%3A00&types=activities%2Calbums%2Capple-curators%2Cartists%2Cconcerts%2Ccurators%2Ceditorial-items%2Clibrary-albums%2Clibrary-playlists%2Cmusic-movies%2Cmusic-videos%2Cplaylists%2Csocial-profiles%2Csocial-upsells%2Csongs%2Cstations%2Ctv-episodes%2Ctv-shows%2Cuploaded-audios%2Cuploaded-videos&with=friendsMix%2Clibrary%2Csocial") else {
+        guard let url = URL(string: Self.personalRecommendationsURLString) else {
             return []
         }
         let data = try await execute(url: url, needAuth: true, generation: generation)

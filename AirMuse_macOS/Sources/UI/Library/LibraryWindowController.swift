@@ -226,12 +226,15 @@ open class LibraryWindowController: NSWindowController {
         auroraFogView.alphaValue = 0.0
         panel.addSubview(auroraFogView)
 
-        // Top glass bar title: "<Username>的Apple Music"
+        // Top glass bar title: "<Username>的 Apple Music"
         titleLabel.isBezeled = false
         titleLabel.isEditable = false
         titleLabel.isSelectable = false
         titleLabel.drawsBackground = false
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.maximumNumberOfLines = 1
+        titleLabel.cell?.usesSingleLineMode = true
+        titleLabel.cell?.truncatesLastVisibleLine = true
         auroraFogView.addSubview(titleLabel)
 
         // Top glass bar right-side window buttons
@@ -312,12 +315,12 @@ open class LibraryWindowController: NSWindowController {
         accountButton.frame = NSRect(x: closeButton.frame.minX - btnSpacing - wb, y: topBarBtnY, width: wb, height: wb)
         logButton.frame = NSRect(x: accountButton.frame.minX - btnSpacing - wb, y: topBarBtnY, width: wb, height: wb)
 
-        // Left side glass bar title
-        let titleH: CGFloat = 18.0 * s
-        let titleY = (capH - titleH) * 0.5
+        // Left side glass bar title (vertically centered & matched to bottom glass bar font)
+        let titleH = min(capH, ceil(titleLabel.intrinsicContentSize.height))
+        let titleY = floor((capH - titleH) * 0.5)
         let titleX = 16.0 * s
         let maxTitleW = max(50.0 * s, logButton.frame.minX - 16.0 * s - titleX)
-        let idealTextW = titleLabel.attributedStringValue.size().width + 8.0 * s
+        let idealTextW = ceil(titleLabel.intrinsicContentSize.width) + 6.0
         let actualTitleW = min(maxTitleW, max(40.0 * s, idealTextW))
         titleLabel.frame = NSRect(x: titleX, y: titleY, width: actualTitleW, height: titleH)
 
@@ -399,24 +402,34 @@ open class LibraryWindowController: NSWindowController {
         logButton.setSymbol(name: "terminal", pointSize: 9.0 * s, weight: .medium)
     }
 
+    /// Returns the Library top glass bar title font matching the bottom glass bar origin label metrics.
+    public static func topBarTitleFont(forCapHeight capH: CGFloat) -> NSFont {
+        let capsuleH = min(24.0, max(14.0, floor(capH - 1.0)))
+        let fontSize = min(11.0, max(9.5, round((capsuleH * 0.62) * 2.0) / 2.0))
+        return NSFont.systemFont(ofSize: fontSize, weight: .medium)
+    }
+
     public func updateTopBarTitle() {
         let s = GlassInteractionCoordinator.shared.uiScale
-        let font = NSFont.systemFont(ofSize: 10.5 * s, weight: .semibold)
+        let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        let font = Self.topBarTitleFont(forCapHeight: capH)
         let isLogged = currentSessionSnapshot.sessionState == .authenticated
 
         let text: String
         if isLogged {
             let name = Self.resolveUserDisplayName(from: currentSessionSnapshot)
-            text = "\(name)的Apple Music"
+            if name != "Apple Music" && name != "Apple Music 用户" && !name.hasPrefix("Apple Music (") {
+                text = "\(name)的 Apple Music"
+            } else {
+                text = "Apple Music"
+            }
         } else {
-            text = "未登录的Apple Music"
+            text = "未登录的 Apple Music"
         }
-        titleLabel.attributedStringValue = PixelFontRenderer.makeHaloAttributedString(
-            text,
-            font: font,
-            color: isLogged ? OriginalDesignTokens.Colors.glassBarForeground : OriginalDesignTokens.Colors.glassBarForegroundMuted,
-            alignment: .left
-        )
+        titleLabel.font = font
+        titleLabel.textColor = isLogged ? OriginalDesignTokens.Colors.glassBarForeground : OriginalDesignTokens.Colors.glassBarForegroundMuted
+        titleLabel.stringValue = text
+        layoutViews()
         updateAuroraFog()
     }
 

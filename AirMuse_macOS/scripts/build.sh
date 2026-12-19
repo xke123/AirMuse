@@ -9,6 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$(dirname "$SCRIPT_DIR")"
 APP_NAME="M.log"
+BUNDLE_NAME="Music.log"
 BUNDLE_ID="com.mlog.macos"
 
 CONFIG="debug"
@@ -69,12 +70,12 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 # ── Create .app bundle structure ─────────────────────────────────────────────
-APP_BUNDLE="$PKG_DIR/build/$APP_NAME.app"
+APP_BUNDLE="$PKG_DIR/build/$BUNDLE_NAME.app"
 CONTENTS="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RESOURCES_DIR="$CONTENTS/Resources"
 
-rm -rf "$APP_BUNDLE"
+rm -rf "$APP_BUNDLE" "$PKG_DIR/build/$APP_NAME.app"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$BIN" "$MACOS_DIR/$APP_NAME"
@@ -97,21 +98,31 @@ fi
 cp "$ICON_ICNS" "$RESOURCES_DIR/AppIcon.icns"
 echo "🎨 Bundled app icon: $(basename "$ICON_ICNS") -> AppIcon.icns"
 
-# ── Write Info.plist ──────────────────────────────────────────────────────────
+# ── Write Info.plist & localized display names ────────────────────────────────
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
   "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>zh-Hans</string>
+    <string>zh-Hant</string>
+  </array>
   <key>CFBundleExecutable</key>
   <string>${APP_NAME}</string>
   <key>CFBundleIdentifier</key>
   <string>${BUNDLE_ID}</string>
   <key>CFBundleName</key>
-  <string>${APP_NAME}</string>
+  <string>Music.log</string>
   <key>CFBundleDisplayName</key>
-  <string>乐志</string>
+  <string>Music.log</string>
+  <key>LSHasLocalizedDisplayName</key>
+  <true/>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleVersion</key>
@@ -125,7 +136,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSAppleMusicUsageDescription</key>
-  <string>乐志需要访问 Apple Music 以播放和浏览您的音乐资料库。</string>
+  <string>Music.log needs access to Apple Music to play and browse your music library.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -145,19 +156,47 @@ cat > "$CONTENTS/Info.plist" <<PLIST
 </plist>
 PLIST
 
+mkdir -p "$RESOURCES_DIR/en.lproj" "$RESOURCES_DIR/zh-Hans.lproj" "$RESOURCES_DIR/zh-Hant.lproj"
+cat > "$RESOURCES_DIR/en.lproj/InfoPlist.strings" <<'STRINGS'
+"CFBundleDisplayName" = "Music.log";
+"CFBundleName" = "Music.log";
+"NSAppleMusicUsageDescription" = "Music.log needs access to Apple Music to play and browse your music library.";
+STRINGS
+
+for zh_dir in "$RESOURCES_DIR/zh-Hans.lproj" "$RESOURCES_DIR/zh-Hant.lproj"; do
+  cat > "$zh_dir/InfoPlist.strings" <<'STRINGS'
+"CFBundleDisplayName" = "乐志";
+"CFBundleName" = "乐志";
+"NSAppleMusicUsageDescription" = "乐志需要访问 Apple Music 以播放和浏览您的音乐资料库。";
+STRINGS
+done
+
 # Ad-hoc sign bundle so macOS allows launching when double-clicked
 codesign --force --deep --sign - "$APP_BUNDLE" 2>/dev/null || true
 
-# Refresh LaunchServices registration so macOS does not reuse a stale bundle cache
+# ── Install fresh copy to /Applications ───────────────────────────────────────
+INSTALL_DIR="/Applications"
+INSTALLED_APP="$INSTALL_DIR/$BUNDLE_NAME.app"
+for old_app in "$INSTALLED_APP" "$INSTALL_DIR/$APP_NAME.app" "$INSTALL_DIR/AirMuse.app" "$INSTALL_DIR/乐志.app"; do
+  if [[ -e "$old_app" ]]; then
+    rm -rf "$old_app"
+    echo "🗑️ Removed old app: $old_app"
+  fi
+done
+ditto "$APP_BUNDLE" "$INSTALLED_APP"
+echo "📥 Installed app to: $INSTALLED_APP"
+
+# Refresh LaunchServices registration so macOS picks up the updated bundle & localized name
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "$LSREGISTER" ]]; then
   "$LSREGISTER" -f "$APP_BUNDLE" >/dev/null 2>&1 || true
+  "$LSREGISTER" -f "$INSTALLED_APP" >/dev/null 2>&1 || true
 fi
 
 echo "📦 App bundle created at: $APP_BUNDLE"
 
 # ── 3. Launch ────────────────────────────────────────────────────────────────
 if $AUTO_OPEN; then
-  echo "🚀 Launching $APP_NAME …"
-  open -n "$APP_BUNDLE"
+  echo "🚀 Launching $APP_NAME from $INSTALLED_APP …"
+  open -n "$INSTALLED_APP"
 fi

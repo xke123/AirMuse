@@ -25,7 +25,7 @@ open class AppleMusicAuthWindow: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        minSize = NSSize(width: 480, height: 460)
+        minSize = NSSize(width: 420, height: 440)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
@@ -61,10 +61,10 @@ open class AppleMusicAuthWindowController: NSWindowController, PlatformAuthPrese
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
         let rect = NSRect(
-            x: screenFrame.midX - 250,
-            y: screenFrame.midY - 260,
-            width: 500,
-            height: 520
+            x: screenFrame.midX - 230,
+            y: screenFrame.midY - 235,
+            width: 460,
+            height: 470
         )
         let window = AppleMusicAuthWindow(contentRect: rect)
         super.init(window: window)

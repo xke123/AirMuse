@@ -11,6 +11,16 @@ public enum BrandLogoRenderer {
     private nonisolated static let cropOrigin: CGFloat = 140.0
     private nonisolated static let cropSpan: CGFloat = 744.0
 
+    /// Returns `true` when the system's top preferred language is Chinese (`zh-*`).
+    public nonisolated static func isChinesePreferred(preferredLanguages: [String] = Locale.preferredLanguages) -> Bool {
+        preferredLanguages.first?.lowercased().hasPrefix("zh") == true
+    }
+
+    /// Returns the localized app display name based on system language (`乐志` for Chinese, `Music.log` otherwise).
+    public nonisolated static func localizedAppName(preferredLanguages: [String] = Locale.preferredLanguages) -> String {
+        isChinesePreferred(preferredLanguages: preferredLanguages) ? "乐志" : "Music.log"
+    }
+
     /// Builds a monochrome macOS menu bar template `NSImage` for the Music.Log 3-element mark.
     public static func makeMenuBarTemplateImage(pointSize: CGFloat = 18.0) -> NSImage {
         let size = NSSize(width: pointSize, height: pointSize)
@@ -59,7 +69,7 @@ public enum BrandLogoRenderer {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "乐志"
+        image.accessibilityDescription = localizedAppName()
         return image
     }
 
