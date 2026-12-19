@@ -25,8 +25,31 @@ public struct ProviderID: RawRepresentable, Hashable, Codable, Sendable, Express
     public static let unknown = ProviderID(rawValue: "unknown")
     public static let appleMusic = ProviderID(rawValue: "apple_music")
     public static let spotify = ProviderID(rawValue: "spotify")
+    public static let youtubeMusic = ProviderID(rawValue: "youtube_music")
     public static let qqMusic = ProviderID(rawValue: "qq_music")
+    public static let neteaseMusic = ProviderID(rawValue: "netease_music")
     public static let local = ProviderID(rawValue: "local")
+
+    /// Canonical display order for the 5 primary streaming platforms.
+    public static let canonicalMusicPlatforms: [ProviderID] = [
+        .appleMusic,
+        .spotify,
+        .youtubeMusic,
+        .qqMusic,
+        .neteaseMusic
+    ]
+
+    public var displayName: String {
+        switch self {
+        case .appleMusic:   "Apple Music"
+        case .spotify:      "Spotify"
+        case .youtubeMusic: "YouTube Music"
+        case .qqMusic:      "QQ 音乐"
+        case .neteaseMusic: "网易云音乐"
+        case .local:        "本地音乐"
+        default:            rawValue
+        }
+    }
 }
 
 // MARK: - ResourceKind

@@ -368,6 +368,7 @@ open class MiniPlayerView: GlassMiniPlayer {
     private let quitButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
 
     private var isPlayingState: Bool = false
+    private var selectedSourceProviderID: ProviderID = .appleMusic
     private var showRemainingTime: Bool = false
     private var lastPositionMs: Int64 = 0
     private var lastDurationMs: Int64 = 0
@@ -505,7 +506,7 @@ open class MiniPlayerView: GlassMiniPlayer {
         nextButton.setSymbol(name: "forward.fill", pointSize: 9.0 * s, weight: .bold)
         applyFavoriteSymbol(scale: s)
 
-        miniSourceButton.setSymbol(name: "apple.logo", pointSize: 9.5 * s, weight: .bold)
+        miniSourceButton.image = PlatformLogoRenderer.makeGlassBarIcon(for: selectedSourceProviderID, pointSize: 9.5 * s)
         libraryButton.setSymbol(name: "books.vertical.fill", pointSize: 8.5 * s, weight: .semibold)
         lyricsButton.setSymbol(name: "text.quote", pointSize: 8.5 * s, weight: .bold)
         expandButton.setSymbol(name: "rectangle.expand.vertical", pointSize: 8.0 * s, weight: .bold)
@@ -681,6 +682,13 @@ open class MiniPlayerView: GlassMiniPlayer {
         playPauseButton.frame = NSRect(x: startX + 30.0 * s, y: btnY, width: btnSize, height: btnSize)
         nextButton.frame = NSRect(x: startX + 45.0 * s, y: btnY, width: btnSize, height: btnSize)
         ejectButton.frame = NSRect(x: startX + 60.0 * s, y: btnY, width: btnSize, height: btnSize)
+    }
+
+    public func updateSourcePlatform(_ providerID: ProviderID) {
+        selectedSourceProviderID = providerID
+        let s = GlassInteractionCoordinator.shared.uiScale
+        miniSourceButton.image = PlatformLogoRenderer.makeGlassBarIcon(for: providerID, pointSize: 9.5 * s)
+        miniSourceButton.toolTip = "\(providerID.displayName) (点击切换或查看资料库)"
     }
 
     public func setFavoriteState(isFavorited: Bool?, isPending: Bool = false, isEnabled: Bool = true) {

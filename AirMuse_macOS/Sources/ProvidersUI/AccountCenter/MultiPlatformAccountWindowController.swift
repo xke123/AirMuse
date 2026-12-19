@@ -1,0 +1,395 @@
+// Sources/ProvidersUI/AccountCenter/MultiPlatformAccountWindowController.swift
+// M.log macOS – Centralized Multi-Platform Account Center Window Controller
+// Swift 6 strict concurrency – @MainActor
+
+import AppKit
+import Domain
+import DesignSystem
+import PlatformRuntime
+import Providers
+import Infrastructure
+
+// MARK: - MultiPlatformAuthWindow
+
+open class MultiPlatformAuthWindow: NSPanel {
+    public init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .resizable, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        minSize = NSSize(width: 460, height: 520)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    }
+
+    open override var canBecomeKey: Bool { true }
+    open override var canBecomeMain: Bool { true }
+}
+
+// MARK: - MultiPlatformAccountWindowController
+
+@MainActor
+open class MultiPlatformAccountWindowController: NSWindowController {
+
+    private let accountCenterView = MultiPlatformAccountView()
+    private let registry: ProviderSessionRegistry
+    private let appleMusicSessionCoordinator: SessionCoordinator
+    private let appleMusicWebLoginController: WebLoginController
+    private let youtubeMusicSessionCoordinator: SessionCoordinator?
+    private let youtubeMusicWebLoginController: YouTubeMusicWebLoginController?
+
+    private var appleSnapshotTask: Task<Void, Never>?
+    private var youtubeSnapshotTask: Task<Void, Never>?
+    private var registrySnapshotTask: Task<Void, Never>?
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic]
+    private var latestSnapshots: [ProviderID: SessionSnapshot] = [:]
+    private var appleCurrentSnapshot: SessionSnapshot = .initial
+    private var youtubeCurrentSnapshot: SessionSnapshot = .initial
+    private var loginHandlers: [ProviderID: () -> Void] = [:]
+
+    public init(
+        registry: ProviderSessionRegistry,
+        appleMusicSessionCoordinator: SessionCoordinator,
+        appleMusicWebLoginController: WebLoginController,
+        youtubeMusicSessionCoordinator: SessionCoordinator? = nil,
+        youtubeMusicWebLoginController: YouTubeMusicWebLoginController? = nil
+    ) {
+        self.registry = registry
+        self.appleMusicSessionCoordinator = appleMusicSessionCoordinator
+        self.appleMusicWebLoginController = appleMusicWebLoginController
+        self.youtubeMusicSessionCoordinator = youtubeMusicSessionCoordinator
+        self.youtubeMusicWebLoginController = youtubeMusicWebLoginController
+
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
+        let rect = NSRect(
+            x: screenFrame.midX - 240,
+            y: screenFrame.midY - 265,
+            width: 480,
+            height: 550
+        )
+        let window = MultiPlatformAuthWindow(contentRect: rect)
+        super.init(window: window)
+
+        window.contentView = accountCenterView
+
+        loginHandlers[.appleMusic] = { [weak self] in
+            self?.handleStartAppleMusicLogin()
+        }
+        if youtubeMusicWebLoginController != nil {
+            loginHandlers[.youtubeMusic] = { [weak self] in
+                self?.handleStartYouTubeMusicLogin()
+            }
+        }
+
+        wireCallbacks()
+        listenToSessionChanges()
+        syncAllTabStates()
+        refreshAppleMusicView()
+        refreshYouTubeMusicView()
+    }
+
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        appleSnapshotTask?.cancel()
+        youtubeSnapshotTask?.cancel()
+        registrySnapshotTask?.cancel()
+    }
+
+    public func registerLoginHandler(for providerID: ProviderID, handler: @escaping () -> Void) {
+        loginHandlers[providerID] = handler
+    }
+
+    private func wireCallbacks() {
+        accountCenterView.onCloseClicked = { [weak self] in
+            self?.window?.orderOut(nil)
+        }
+
+        accountCenterView.onSelectTab = { [weak self] providerID in
+            guard let self else { return }
+            AppLogger.shared.log(category: .userAction, level: .info, message: "账号中心切换标签页: \(providerID.displayName)")
+            self.syncAllTabStates()
+        }
+
+        let amBody = accountCenterView.appleMusicBodyView
+        amBody.onLoginClicked = { [weak self] in
+            self?.handleStartAppleMusicLogin()
+        }
+        amBody.onSignOutClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.appleMusicSessionCoordinator.invalidate(reason: .userSignOut)
+                self.refreshAppleMusicView()
+            }
+        }
+        amBody.onSwitchAccountClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.appleMusicSessionCoordinator.invalidate(reason: .accountSwitch)
+                self.handleStartAppleMusicLogin()
+            }
+        }
+        amBody.onReverifyClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.appleMusicSessionCoordinator.restoreFromStorage()
+                self.refreshAppleMusicView()
+            }
+        }
+        amBody.onResetSessionClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                await self.appleMusicSessionCoordinator.invalidate(reason: .userSignOut)
+                await self.appleMusicWebLoginController.clearAllWebData()
+                self.refreshAppleMusicView()
+            }
+        }
+        amBody.onCancelWebLogin = { [weak self] in
+            self?.appleMusicWebLoginController.cancelLogin()
+            self?.accountCenterView.appleMusicBodyView.dismissWebLogin()
+        }
+
+        // YouTube Music callbacks
+        let ytmBody = accountCenterView.youtubeMusicBodyView
+        ytmBody.onLoginClicked = { [weak self] in
+            self?.handleStartYouTubeMusicLogin()
+        }
+        ytmBody.onSignOutClicked = { [weak self] in
+            guard let self, let coord = self.youtubeMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .userSignOut)
+                self.refreshYouTubeMusicView()
+            }
+        }
+        ytmBody.onSwitchAccountClicked = { [weak self] in
+            guard let self, let coord = self.youtubeMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .accountSwitch)
+                self.handleStartYouTubeMusicLogin()
+            }
+        }
+        ytmBody.onReverifyClicked = { [weak self] in
+            guard let self, let coord = self.youtubeMusicSessionCoordinator else { return }
+            Task {
+                await coord.restoreFromStorage()
+                self.refreshYouTubeMusicView()
+            }
+        }
+        ytmBody.onResetSessionClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                if let coord = self.youtubeMusicSessionCoordinator {
+                    await coord.invalidate(reason: .userSignOut)
+                }
+                await self.youtubeMusicWebLoginController?.clearAllWebData()
+                self.refreshYouTubeMusicView()
+            }
+        }
+        ytmBody.onCancelWebLogin = { [weak self] in
+            self?.youtubeMusicWebLoginController?.cancelLogin()
+            self?.accountCenterView.youtubeMusicBodyView.dismissWebLogin()
+        }
+        ytmBody.onImportCookieClicked = { [weak self] rawCookie in
+            guard let self, let controller = self.youtubeMusicWebLoginController else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await controller.importCookieHeader(rawCookie)
+                    self?.accountCenterView.youtubeMusicBodyView.setFallbackFeedback("导入并验证成功", isError: false)
+                } catch {
+                    self?.accountCenterView.youtubeMusicBodyView.setFallbackFeedback("校验失败：请确认 Cookie 包含有效的 SAPISID / __Secure-3PAPISID 且网络畅通", isError: true)
+                }
+            }
+        }
+
+        youtubeMusicWebLoginController?.onGoogleLoginBlocked = { [weak self] message in
+            guard let self else { return }
+            self.accountCenterView.youtubeMusicBodyView.dismissWebLogin()
+            self.accountCenterView.youtubeMusicBodyView.setFallbackExpanded(true)
+            self.accountCenterView.youtubeMusicBodyView.setFallbackFeedback(message, isError: true)
+        }
+    }
+
+    private func handleStartAppleMusicLogin() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let wv = await self.appleMusicWebLoginController.startLogin()
+            self.accountCenterView.appleMusicBodyView.presentWebLogin(with: wv)
+        }
+    }
+
+    private func handleStartYouTubeMusicLogin() {
+        guard let controller = youtubeMusicWebLoginController else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let wv = await controller.startLogin()
+            self.accountCenterView.youtubeMusicBodyView.presentWebLogin(with: wv)
+        }
+    }
+
+    private func listenToSessionChanges() {
+        // Query registered production platforms & existing snapshots
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let descriptors = await self.registry.registeredDescriptors(includeNonProduction: false)
+            self.implementedPlatforms = Set(descriptors.map(\.providerID))
+            let all = await self.registry.allSessionSnapshots()
+            for (pid, snap) in all {
+                self.latestSnapshots[pid] = snap
+            }
+            if let amSnap = all[.appleMusic] {
+                self.appleCurrentSnapshot = amSnap
+                self.refreshAppleMusicView()
+            }
+            if let ytmSnap = all[.youtubeMusic] {
+                self.youtubeCurrentSnapshot = ytmSnap
+                self.refreshYouTubeMusicView()
+            }
+            self.syncAllTabStates()
+        }
+
+        // Apple Music session stream
+        appleSnapshotTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let stream = await self.appleMusicSessionCoordinator.snapshots()
+            for await snap in stream {
+                guard !Task.isCancelled else { break }
+                self.appleCurrentSnapshot = snap
+                self.latestSnapshots[.appleMusic] = snap
+                self.refreshAppleMusicView()
+                self.syncAllTabStates()
+
+                if snap.sessionState == .authenticated {
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        self?.accountCenterView.appleMusicBodyView.dismissWebLogin()
+                    }
+                }
+            }
+        }
+
+        // YouTube Music session stream
+        if let ytmCoord = youtubeMusicSessionCoordinator {
+            youtubeSnapshotTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let stream = await ytmCoord.snapshots()
+                for await snap in stream {
+                    guard !Task.isCancelled else { break }
+                    self.youtubeCurrentSnapshot = snap
+                    self.latestSnapshots[.youtubeMusic] = snap
+                    self.refreshYouTubeMusicView()
+                    self.syncAllTabStates()
+
+                    if snap.sessionState == .authenticated {
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            self?.accountCenterView.youtubeMusicBodyView.dismissWebLogin()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Generic registry stream for any future implemented platforms
+        registrySnapshotTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let stream = await self.registry.sessionSnapshots()
+            for await (pid, snap) in stream {
+                guard !Task.isCancelled else { break }
+                self.latestSnapshots[pid] = snap
+                if pid == .appleMusic {
+                    self.appleCurrentSnapshot = snap
+                    self.refreshAppleMusicView()
+                } else if pid == .youtubeMusic {
+                    self.youtubeCurrentSnapshot = snap
+                    self.refreshYouTubeMusicView()
+                }
+                self.syncAllTabStates()
+            }
+        }
+    }
+
+    private func syncAllTabStates() {
+        for pid in ProviderID.canonicalMusicPlatforms {
+            let isImpl = implementedPlatforms.contains(pid)
+            let state = latestSnapshots[pid]?.sessionState ?? .signedOut
+            accountCenterView.updateTabState(
+                PlatformAccountTabState(providerID: pid, isImplemented: isImpl, sessionState: state)
+            )
+        }
+    }
+
+    public func refreshAppleMusicView() {
+        let webState: AppleMusicWebSessionState = switch appleCurrentSnapshot.sessionState {
+        case .signedOut, .invalidating:
+            .loggedOut
+        case .restoring, .verifying:
+            .verifying(tokenSnippet: nil)
+        case .authenticating:
+            .loggingIn(progressMessage: "请在官方页面完成登录")
+        case .authenticated:
+            if let acc = appleCurrentSnapshot.account {
+                .loggedIn(account: acc, storefront: appleCurrentSnapshot.context?.storefront)
+            } else {
+                .verifying(tokenSnippet: nil)
+            }
+        case .offlineUnverified:
+            .unknown
+        case .expired(let reason):
+            .expired(reason: reason)
+        case .failed(let msg):
+            .error(.tokenVerificationFailed(statusCode: 0, message: msg))
+        }
+
+        accountCenterView.appleMusicBodyView.updateState(
+            webState: webState,
+            apiState: .developerCredentialsMissing(reason: "Web 官方会话模式"),
+            account: appleCurrentSnapshot.account,
+            storefront: appleCurrentSnapshot.context?.storefront
+        )
+    }
+
+    public func refreshYouTubeMusicView() {
+        accountCenterView.youtubeMusicBodyView.updateState(snapshot: youtubeCurrentSnapshot)
+    }
+
+    // MARK: - Public Presentation API
+
+    public func presentAccountCenter(selecting providerID: ProviderID? = nil, autoStartLogin: Bool = false) {
+        if let providerID {
+            accountCenterView.selectTab(providerID)
+        }
+        syncAllTabStates()
+        refreshAppleMusicView()
+        refreshYouTubeMusicView()
+        window?.makeKeyAndOrderFront(nil)
+
+        if autoStartLogin, let target = providerID {
+            let isImpl = implementedPlatforms.contains(target)
+            let currentState = latestSnapshots[target]?.sessionState ?? .signedOut
+            if isImpl && currentState != .authenticated {
+                loginHandlers[target]?()
+            }
+        }
+    }
+
+    public func toggleAccountCenter(selecting providerID: ProviderID? = nil) {
+        if window?.isVisible == true {
+            if let providerID, accountCenterView.selectedProviderID != providerID {
+                presentAccountCenter(selecting: providerID, autoStartLogin: false)
+            } else {
+                window?.orderOut(nil)
+            }
+        } else {
+            presentAccountCenter(selecting: providerID, autoStartLogin: false)
+        }
+    }
+}

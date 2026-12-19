@@ -49,8 +49,11 @@ open class LibraryWindowController: NSWindowController {
 
     public var onToggleLog: (() -> Void)?
     public var onToggleAccount: (() -> Void)?
+    public var onRequestLogin: ((ProviderID) -> Void)?
     public var onClose: (() -> Void)?
     public var onArtistSelected: ((_ artistID: String, _ isLibrary: Bool) -> Void)?
+
+    public private(set) var currentBrowsingProviderID: ProviderID = .appleMusic
 
     private let panel = GlassPanel()
     public var moduleView: GlassPanel { panel }
@@ -61,6 +64,7 @@ open class LibraryWindowController: NSWindowController {
     private let searchHistoryStore = SearchHistoryStore()
     private let searchHistoryExpand = SearchHistoryExpandView()
     private let artistSidebarHeader = ArtistSidebarHeaderView()
+    private let unauthenticatedGuideView = LibraryUnauthenticatedGuideView()
     private lazy var queueDockView = LiquidFusionQueueDockView(coordinator: coordinator)
 
     // Top glass bar controls & aurora fog
@@ -247,7 +251,7 @@ open class LibraryWindowController: NSWindowController {
         auroraFogView.addSubview(logButton)
 
         accountButton.enableDarkHalo = false
-        accountButton.toolTip = "Apple Music 账户与会话 (⌥⌘A)"
+        accountButton.toolTip = "多平台账号与会话 (⌥⌘A)"
         accountButton.onClick = { [weak self] in
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击顶部玻璃条账户按钮")
             self?.onToggleAccount?()
@@ -270,6 +274,14 @@ open class LibraryWindowController: NSWindowController {
         // topBar floats above contentView so scrolled cards pass underneath its Liquid Glass pill
         container.addSubview(topBar)
         container.addSubview(searchHistoryExpand)
+        unauthenticatedGuideView.isHidden = true
+        unauthenticatedGuideView.onLoginClicked = { [weak self] in
+            guard let self else { return }
+            let pid = self.currentBrowsingProviderID
+            AppLogger.shared.log(category: .userAction, level: .info, message: "用户从资料库引导页点击立即登录: \(pid.displayName)")
+            self.onRequestLogin?(pid)
+        }
+        container.addSubview(unauthenticatedGuideView)
         panel.addSubview(queueDockView)
 
         panel.onLayout = { [weak self] _ in
@@ -372,6 +384,14 @@ open class LibraryWindowController: NSWindowController {
         )
         queueDockView.bottomBarHeight = capH
         queueDockView.frame = pBounds
+        unauthenticatedGuideView.frame = bounds
+        if !unauthenticatedGuideView.isHidden {
+            topBar.isHidden = true
+            sidebar.isHidden = true
+            artistSidebarHeader.isHidden = true
+            contentView.isHidden = true
+            searchHistoryExpand.isHidden = true
+        }
     }
 
     private func setHovering(_ hovering: Bool) {
@@ -414,17 +434,18 @@ open class LibraryWindowController: NSWindowController {
         let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
         let font = Self.topBarTitleFont(forCapHeight: capH)
         let isLogged = currentSessionSnapshot.sessionState == .authenticated
+        let platformName = currentBrowsingProviderID.displayName
 
         let text: String
         if isLogged {
-            let name = Self.resolveUserDisplayName(from: currentSessionSnapshot)
-            if name != "Apple Music" && name != "Apple Music 用户" && !name.hasPrefix("Apple Music (") {
-                text = "\(name)的 Apple Music"
+            let name = Self.resolveUserDisplayName(from: currentSessionSnapshot, fallbackPlatformName: platformName)
+            if name != platformName && name != "\(platformName) 用户" && !name.hasPrefix("\(platformName) (") {
+                text = "\(name)的 \(platformName)"
             } else {
-                text = "Apple Music"
+                text = platformName
             }
         } else {
-            text = "未登录的 Apple Music"
+            text = "未登录的 \(platformName)"
         }
         titleLabel.font = font
         titleLabel.textColor = isLogged ? OriginalDesignTokens.Colors.glassBarForeground : OriginalDesignTokens.Colors.glassBarForegroundMuted
@@ -454,12 +475,159 @@ open class LibraryWindowController: NSWindowController {
     }
 
     /// Resolves the authenticated user's display name truthfully without hardcoded personal fallbacks.
-    public static func resolveUserDisplayName(from snapshot: SessionSnapshot = .initial) -> String {
+    public static func resolveUserDisplayName(
+        from snapshot: SessionSnapshot = .initial,
+        fallbackPlatformName: String = "Apple Music"
+    ) -> String {
         if let accountName = snapshot.account?.displayName,
            !accountName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return accountName
         }
-        return "Apple Music"
+        return fallbackPlatformName
+    }
+
+    private func updateUnauthenticatedGuideVisibility() {
+        let state = currentSessionSnapshot.sessionState
+        let shouldShowGuide: Bool
+        let isExpired: Bool
+
+        switch state {
+        case .signedOut, .invalidating, .failed:
+            shouldShowGuide = true
+            isExpired = false
+        case .expired:
+            shouldShowGuide = true
+            isExpired = true
+        case .authenticated, .restoring, .verifying, .authenticating, .offlineUnverified:
+            shouldShowGuide = false
+            isExpired = false
+        }
+
+        if shouldShowGuide {
+            unauthenticatedGuideView.configure(for: currentBrowsingProviderID, isExpired: isExpired)
+            unauthenticatedGuideView.isHidden = false
+            topBar.isHidden = true
+            sidebar.isHidden = true
+            artistSidebarHeader.isHidden = true
+            contentView.isHidden = true
+            searchHistoryExpand.isHidden = true
+        } else {
+            unauthenticatedGuideView.isHidden = true
+            topBar.isHidden = false
+            contentView.isHidden = false
+            layoutViews()
+        }
+    }
+
+    /// Switches the Library panel's browsing source to `providerID` without interrupting
+    /// current playback or clearing the active playback queue dock.
+    public func switchBrowsingPlatform(to providerID: ProviderID) {
+        currentBrowsingProviderID = providerID
+        categoryLoadTask?.cancel()
+        detailLoadTask?.cancel()
+        searchTask?.cancel()
+        searchPageTask?.cancel()
+        browseLoadTask?.cancel()
+        artistLoadTask?.cancel()
+        locateTask?.cancel()
+        categoryGeneration &+= 1
+        detailGeneration &+= 1
+        searchGeneration &+= 1
+        artistGeneration &+= 1
+        navigationGeneration &+= 1
+
+        exitSearchModeCleanup()
+        if topBar.isArtistMode {
+            exitArtistPagesRestoringOrigin()
+        }
+        topBar.setCatalogScopeTitle(providerID.displayName)
+        activeTabIndex = 0
+        activeCategoryIndex = 0
+        loadedEditorialSections.removeAll()
+        loadedSearchBrowseSections.removeAll()
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let registry = self.registry {
+                await registry.setBrowsingProvider(providerID)
+                let tabs = await self.browseTabs(for: providerID)
+                self.topBar.setTabTitles(tabs.map(\.title), selectedIndex: 0)
+                if let adapter = try? await registry.activate(providerID: providerID) {
+                    self.stateStore.configure(provider: adapter.mutationProvider)
+                }
+                let snap = await registry.sessionSnapshot(for: providerID) ?? .initial
+                guard self.currentBrowsingProviderID == providerID else { return }
+                self.currentSessionSnapshot = snap
+                self.stateStore.setScope(.init(
+                    providerID: providerID.rawValue,
+                    accountID: snap.context?.accountID ?? "",
+                    storefront: snap.context?.storefront ?? ""
+                ))
+                await self.refreshMediaCapabilities(providerID: providerID)
+                self.updateTopBarTitle()
+                self.updateUnauthenticatedGuideVisibility()
+
+                if snap.sessionState == .authenticated {
+                    self.activeTabIndex = 0
+                    self.activeCategoryIndex = 0
+                    self.topBar.selectTab(index: 0)
+                    self.sidebar.setCategories(self.categoriesForTab(0), selectedIndex: 0)
+                    self.loadDynamicHomeSidebar()
+                    self.loadCurrentCategory(forceRefresh: true)
+                }
+            } else {
+                let tabs = self.defaultBrowseTabs(for: providerID)
+                self.topBar.setTabTitles(tabs.map(\.title), selectedIndex: 0)
+                self.currentSessionSnapshot = .initial
+                self.updateTopBarTitle()
+                self.updateUnauthenticatedGuideVisibility()
+            }
+        }
+    }
+
+    private func defaultBrowseTabs(for providerID: ProviderID) -> [BrowseTabDescriptor] {
+        if providerID == .youtubeMusic {
+            return [
+                BrowseTabDescriptor(id: "home", title: "首页", symbolName: "house"),
+                BrowseTabDescriptor(id: "explore", title: "探索", symbolName: "safari"),
+                BrowseTabDescriptor(id: "library", title: "媒体库", symbolName: "music.note.list")
+            ]
+        }
+        return [
+            BrowseTabDescriptor(id: "home", title: "主页", symbolName: "house"),
+            BrowseTabDescriptor(id: "browse", title: "新发现", symbolName: "square.grid.2x2"),
+            BrowseTabDescriptor(id: "radio", title: "广播", symbolName: "dot.radiowaves.left.and.right"),
+            BrowseTabDescriptor(id: "library", title: "资料库", symbolName: "music.note.list"),
+            BrowseTabDescriptor(id: "playlists", title: "歌单", symbolName: "list.bullet")
+        ]
+    }
+
+    private func browseTabs(for providerID: ProviderID) async -> [BrowseTabDescriptor] {
+        if let registry,
+           let desc = await registry.descriptor(for: providerID),
+           !desc.supportedBrowseTabs.isEmpty {
+            return desc.supportedBrowseTabs
+        }
+        return defaultBrowseTabs(for: providerID)
+    }
+
+    private func routeTabID(for tabIndex: Int, providerID: ProviderID) -> (tabID: String, isLibrary: Bool) {
+        if providerID == .youtubeMusic {
+            switch tabIndex {
+            case 0: return ("home", false)
+            case 1: return ("explore", false)
+            case 2: return ("library", true)
+            default: return ("home", false)
+            }
+        }
+        switch tabIndex {
+        case 0: return ("home", false)
+        case 1: return ("browse", false)
+        case 2: return ("radio", false)
+        case 3: return ("library", true)
+        case 4: return ("library", true)
+        default: return ("home", false)
+        }
     }
 
     @objc private func handleSkinChange() {
@@ -477,6 +645,7 @@ open class LibraryWindowController: NSWindowController {
                 guard !Task.isCancelled, let self else { break }
                 let browsingPID = await registry.browsingProviderID ?? .appleMusic
                 guard pid == browsingPID else { continue }
+                self.currentBrowsingProviderID = pid
                 let prevState = self.currentSessionSnapshot.sessionState
                 self.currentSessionSnapshot = snap
                 self.stateStore.setScope(.init(
@@ -488,12 +657,20 @@ open class LibraryWindowController: NSWindowController {
                     await self?.refreshMediaCapabilities(providerID: pid)
                 }
                 self.updateTopBarTitle()
+                self.updateUnauthenticatedGuideVisibility()
                 switch snap.sessionState {
                 case .signedOut, .expired, .invalidating:
                     if prevState != snap.sessionState {
+                        self.categoryLoadTask?.cancel()
+                        self.searchTask?.cancel()
+                        self.searchPageTask?.cancel()
+                        self.browseLoadTask?.cancel()
+                        self.detailLoadTask?.cancel()
+                        self.artistLoadTask?.cancel()
+                        self.locateTask?.cancel()
                         Task { await self.queuePaginationLoader.cancel() }
                         self.loadedEditorialSections.removeAll()
-                        self.handleTabSelected(self.activeTabIndex)
+                        self.updateUnauthenticatedGuideVisibility()
                     }
                 case .authenticated:
                     if prevState != .authenticated {
@@ -540,7 +717,7 @@ open class LibraryWindowController: NSWindowController {
         }
 
         topBar.onSearchQuery = { [weak self] query, scope in
-            let scopeName = (scope == 0) ? "Apple Music 全球曲库" : "个人资料库"
+            let scopeName = (scope == 0) ? "\(self?.currentBrowsingProviderID.displayName ?? "") 曲库" : "个人资料库"
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户提交搜索: \"\(query)\" (检索范围: \(scopeName))")
             self?.performSearch(query: query, scope: scope)
         }
@@ -811,6 +988,48 @@ open class LibraryWindowController: NSWindowController {
     }
 
     private func categoriesForTab(_ tabIndex: Int) -> [SidebarCategory] {
+        if currentBrowsingProviderID == .youtubeMusic {
+            if let dynamic = loadedEditorialSections[tabIndex], !dynamic.isEmpty {
+                return dynamic.enumerated().map { idx, cat in
+                    let icon: String
+                    switch tabIndex {
+                    case 0:
+                        icon = ["sparkles", "clock.arrow.circlepath", "music.note.list"][idx % 3]
+                    case 1:
+                        icon = ["calendar", "flame.fill", "guitars.fill"][idx % 3]
+                    default:
+                        icon = ["heart.fill", "music.note.list", "music.note", "square.stack", "person.2.fill", "bell.fill", "clock.arrow.circlepath"][idx % 7]
+                    }
+                    return SidebarCategory(id: cat.id, title: cat.title, iconName: icon)
+                }
+            }
+            switch tabIndex {
+            case 0: // 首页
+                return [
+                    SidebarCategory(id: "ytm_quick_picks", title: "快速精选", iconName: "sparkles"),
+                    SidebarCategory(id: "ytm_listen_again", title: "再次收听", iconName: "clock.arrow.circlepath"),
+                    SidebarCategory(id: "ytm_mixed", title: "为你打造的混合歌单", iconName: "music.note.list")
+                ]
+            case 1: // 探索
+                return [
+                    SidebarCategory(id: "ytm_new_releases", title: "新发行", iconName: "calendar"),
+                    SidebarCategory(id: "ytm_charts", title: "排行榜", iconName: "flame.fill"),
+                    SidebarCategory(id: "ytm_moods", title: "心情与流派", iconName: "guitars.fill")
+                ]
+            case 2: // 媒体库
+                return [
+                    SidebarCategory(id: "ytm_lib_liked", title: "喜欢的音乐", iconName: "heart.fill"),
+                    SidebarCategory(id: "ytm_lib_playlists", title: "歌单", iconName: "music.note.list"),
+                    SidebarCategory(id: "ytm_lib_songs", title: "歌曲", iconName: "music.note"),
+                    SidebarCategory(id: "ytm_lib_albums", title: "专辑", iconName: "square.stack"),
+                    SidebarCategory(id: "ytm_lib_artists", title: "艺人", iconName: "person.2.fill"),
+                    SidebarCategory(id: "ytm_lib_subs", title: "订阅", iconName: "bell.fill"),
+                    SidebarCategory(id: "ytm_lib_history", title: "播放历史", iconName: "clock.arrow.circlepath")
+                ]
+            default:
+                return []
+            }
+        }
         switch tabIndex {
         case 0: // 主页
             if let dynamic = loadedEditorialSections[0], !dynamic.isEmpty {
@@ -868,6 +1087,18 @@ open class LibraryWindowController: NSWindowController {
                 SidebarCategory(id: "radio_classics", title: "畅销经典", iconName: "sparkle")
             ]
         case 3: // 资料库
+            if currentBrowsingProviderID == .youtubeMusic, let dynamic = loadedEditorialSections[3], !dynamic.isEmpty {
+                return dynamic.enumerated().map { idx, cat in
+                    let icon: String
+                    switch idx % 4 {
+                    case 0: icon = "heart.fill"
+                    case 1: icon = "square.stack"
+                    case 2: icon = "person.2.fill"
+                    default: icon = "clock.arrow.circlepath"
+                    }
+                    return SidebarCategory(id: cat.id, title: cat.title, iconName: icon)
+                }
+            }
             return [
                 SidebarCategory(id: "lib_recent", title: "最近添加", iconName: "clock.arrow.circlepath"),
                 SidebarCategory(id: "lib_favs", title: "喜爱歌曲", iconName: "heart.fill"),
@@ -876,6 +1107,11 @@ open class LibraryWindowController: NSWindowController {
                 SidebarCategory(id: "lib_artists", title: "关注艺人", iconName: "person.2.fill")
             ]
         case 4: // 歌单
+            if currentBrowsingProviderID == .youtubeMusic, let dynamic = loadedEditorialSections[4], !dynamic.isEmpty {
+                return dynamic.map { cat in
+                    SidebarCategory(id: cat.id, title: cat.title, iconName: "music.note.list")
+                }
+            }
             return [
                 SidebarCategory(id: "pl_all", title: "全部歌单", iconName: "music.note.list"),
                 SidebarCategory(id: "pl_mfy", title: "为你推荐", iconName: "sparkles.rectangle.stack"),
@@ -933,13 +1169,19 @@ open class LibraryWindowController: NSWindowController {
 
     private func loadDynamicEditorialSidebar(tabIndex: Int) {
         guard let browseService, let registry else { return }
-        let tabID = (tabIndex == 2) ? "radio" : "browse"
+        let expectedPID = currentBrowsingProviderID
+        let mapped = routeTabID(for: tabIndex, providerID: expectedPID)
         Task { [weak self] in
             guard let self else { return }
             let pid = await registry.browsingProviderID ?? .appleMusic
-            let route = BrowseRoute(providerID: pid, scope: .catalog(region: nil), kind: .tab(id: tabID))
+            guard pid == expectedPID else { return }
+            let route = BrowseRoute(
+                providerID: pid,
+                scope: mapped.isLibrary ? .library(accountID: "", region: nil) : .catalog(region: nil),
+                kind: .tab(id: mapped.tabID)
+            )
             guard let (_, page) = try? await browseService.fetchBrowsePage(route: route), !page.sections.isEmpty else { return }
-            guard self.activeTabIndex == tabIndex else { return }
+            guard self.activeTabIndex == tabIndex, self.currentBrowsingProviderID == pid else { return }
             self.loadedEditorialSections[tabIndex] = page.sections
             let categories = self.categoriesForTab(tabIndex)
             let prevIndex = min(self.activeCategoryIndex, max(0, categories.count - 1))
@@ -1029,18 +1271,20 @@ open class LibraryWindowController: NSWindowController {
             return dynamic[categoryIndex].items.map { mediaCardItem(from: $0) }
         }
         let pid = await registry.browsingProviderID ?? .appleMusic
-        let tabID: String = switch tabIndex {
-        case 0: "home"
-        case 1: "browse"
-        case 2: "radio"
-        case 3: "library"
-        case 4: "library"
-        default: "home"
-        }
-        let route = BrowseRoute(providerID: pid, scope: (tabIndex == 3 || tabIndex == 4) ? .library(accountID: "", region: nil) : .catalog(region: nil), kind: .tab(id: tabID))
+        let mapped = routeTabID(for: tabIndex, providerID: pid)
+        let route = BrowseRoute(
+            providerID: pid,
+            scope: mapped.isLibrary ? .library(accountID: "", region: nil) : .catalog(region: nil),
+            kind: .tab(id: mapped.tabID)
+        )
         let (_, page) = try await browseService.fetchBrowsePage(route: route)
         if !page.sections.isEmpty {
             loadedEditorialSections[tabIndex] = page.sections
+            let updatedCats = categoriesForTab(tabIndex)
+            let clampedIdx = min(categoryIndex, max(0, updatedCats.count - 1))
+            if !updatedCats.isEmpty {
+                sidebar.setCategories(updatedCats, selectedIndex: clampedIdx)
+            }
             let idx = min(categoryIndex, page.sections.count - 1)
             return page.sections[idx].items.map { mediaCardItem(from: $0) }
         }
@@ -1048,14 +1292,11 @@ open class LibraryWindowController: NSWindowController {
     }
 
     private func tabTitle(_ index: Int) -> String {
-        switch index {
-        case 0: return "主页"
-        case 1: return "新发现"
-        case 2: return "广播"
-        case 3: return "资料库"
-        case 4: return "歌单"
-        default: return "导航"
+        let tabs = defaultBrowseTabs(for: currentBrowsingProviderID)
+        if index >= 0 && index < tabs.count {
+            return tabs[index].title
         }
+        return "导航"
     }
 
     // MARK: - Search
@@ -1167,7 +1408,7 @@ open class LibraryWindowController: NSWindowController {
         contentView.setColumnCountOverride(nil)
         layoutViews()
 
-        let scopeName = scope == 1 ? "资料库" : "Apple Music"
+        let scopeName = scope == 1 ? "资料库" : currentBrowsingProviderID.displayName
         contentView.setTitle("搜索: \"\(trimmed)\" (\(scopeName))")
         contentView.setLoading(true)
 
@@ -3147,7 +3388,7 @@ open class LibraryWindowController: NSWindowController {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "确定从资料库移除「\(resource.title)」？"
-        alert.informativeText = "此操作将从你的 Apple Music 资料库中移除该内容，且可能同步影响关联的下载或歌单内容。"
+        alert.informativeText = "此操作将从你的 \(currentBrowsingProviderID.displayName) 资料库中移除该内容，且可能同步影响关联的下载或歌单内容。"
         alert.addButton(withTitle: "从资料库移除")
         alert.addButton(withTitle: "取消")
         return alert.runModal() == .alertFirstButtonReturn

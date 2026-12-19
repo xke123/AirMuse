@@ -30,6 +30,11 @@ public final class CompositionRoot {
     public let sessionCoordinator: SessionCoordinator
     public let webLoginController: WebLoginController
     public let appleMusicProvider: AppleMusicProvider
+    public let youtubeMusicWebRuntime: YouTubeMusicWebRuntime
+    public let youtubeMusicWebEngine: YouTubeMusicWebEngine
+    public let youtubeMusicSessionCoordinator: SessionCoordinator
+    public let youtubeMusicWebLoginController: YouTubeMusicWebLoginController
+    public let youtubeMusicProvider: YouTubeMusicProvider
     public let providerRegistry: ProviderSessionRegistry
     public let engineRouter: EngineRouter
 
@@ -102,7 +107,54 @@ public final class CompositionRoot {
         let factory = AppleMusicAdapterFactory {
             AppleMusicAdapter(provider: provider) { engine }
         }
-        let registry = ProviderSessionRegistry(initialFactories: [factory])
+
+        // Isolated persistent YouTube Music session & lazy WebKit engine
+        let ytmDataStore = WKWebsiteDataStore(forIdentifier: YouTubeMusicCookieAuth.dataStoreIdentifier)
+        let ytmRuntime = YouTubeMusicWebRuntime(dataStore: ytmDataStore)
+        self.youtubeMusicWebRuntime = ytmRuntime
+        let ytmEngine = YouTubeMusicWebEngine(runtime: ytmRuntime)
+        self.youtubeMusicWebEngine = ytmEngine
+
+        let ytmAuthBackend = YouTubeMusicAuthBackend(transport: transport)
+        let ytmCoordinator = SessionCoordinator(
+            providerID: ProviderID.youtubeMusic.rawValue,
+            vault: vault,
+            backend: ytmAuthBackend,
+            clock: clock,
+            onEngineIsolate: {
+                await ytmEngine.isolateAndReset()
+            },
+            onClearWebSessionData: {
+                await MainActor.run {
+                    let _ = Task { @MainActor in
+                        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                        let records = await ytmDataStore.dataRecords(ofTypes: types)
+                        await ytmDataStore.removeData(ofTypes: types, for: records)
+                    }
+                }
+            }
+        )
+        self.youtubeMusicSessionCoordinator = ytmCoordinator
+        self.youtubeMusicWebLoginController = YouTubeMusicWebLoginController(
+            dataStore: ytmDataStore,
+            sessionCoordinator: ytmCoordinator
+        )
+        let ytmInnerTubeClient = YouTubeMusicInnerTubeClient(transport: transport) {
+            guard let ctx = await ytmCoordinator.snapshot.context,
+                  let rec = try? await vault.load(providerID: ctx.providerID, accountID: ctx.accountID, kind: .user),
+                  !rec.value.isEmpty else {
+                return nil
+            }
+            return (cookieHeader: rec.value, storefront: ctx.storefront)
+        }
+        let ytmProvider = YouTubeMusicProvider(sessionCoordinator: ytmCoordinator)
+        self.youtubeMusicProvider = ytmProvider
+
+        let ytmFactory = YouTubeMusicAdapterFactory {
+            YouTubeMusicAdapter(provider: ytmProvider, innerTubeClient: ytmInnerTubeClient) { ytmEngine }
+        }
+
+        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory])
         self.providerRegistry = registry
         let router = EngineRouter(registry: registry)
         self.engineRouter = router

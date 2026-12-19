@@ -35,12 +35,14 @@ public final class AppLifecycleCoordinator {
     private var lyricsModuleView: LyricsModuleView?
     private var stageController: UnifiedStageController?
     private var logWindowController: LogWindowController?
-    private var appleMusicAuthWindowController: AppleMusicAuthWindowController?
+    private var multiPlatformAccountController: MultiPlatformAccountWindowController?
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic]
 
     // Tasks & Observers
     private var launchSequenceTask: Task<Void, Never>?
     private var sessionRestoreTask: Task<Void, Never>?
     private var sessionSyncTask: Task<Void, Never>?
+    private var youtubeSessionSyncTask: Task<Void, Never>?
     private var lyricsStreamTask: Task<Void, Never>?
     private var lyricsSyncTask: Task<Void, Never>?
     private var nowPlayingSyncTask: Task<Void, Never>?
@@ -81,9 +83,12 @@ public final class AppLifecycleCoordinator {
             await DiagnosticSnapshotCoordinator.shared.register(root.playbackCoordinatorV2)
             await DiagnosticSnapshotCoordinator.shared.register(root.httpClient)
         }
-        let authCtrl = AppleMusicAuthWindowController(
-            sessionCoordinator: sessionCoordinator,
-            webLoginController: root.webLoginController
+        let accountCtrl = MultiPlatformAccountWindowController(
+            registry: root.providerRegistry,
+            appleMusicSessionCoordinator: sessionCoordinator,
+            appleMusicWebLoginController: root.webLoginController,
+            youtubeMusicSessionCoordinator: root.youtubeMusicSessionCoordinator,
+            youtubeMusicWebLoginController: root.youtubeMusicWebLoginController
         )
         let lyricsView = LyricsModuleView(frame: .zero)
         let stage = UnifiedStageController(playerCtrl: playerCtrl, lyricsView: lyricsView, libraryCtrl: libCtrl)
@@ -93,7 +98,21 @@ public final class AppLifecycleCoordinator {
         self.lyricsModuleView = lyricsView
         self.stageController = stage
         self.logWindowController = logCtrl
-        self.appleMusicAuthWindowController = authCtrl
+        self.multiPlatformAccountController = accountCtrl
+
+        // Initialize main player bottom glass bar with registered production platforms
+        playerCtrl.updatePlatformStates(implemented: implementedPlatforms, selected: .appleMusic)
+        Task { @MainActor [weak self, weak playerCtrl] in
+            guard let self, let playerCtrl else { return }
+            let descriptors = await self.root.providerRegistry.registeredDescriptors(includeNonProduction: false)
+            let implSet = Set(descriptors.map(\.providerID))
+            if !implSet.isEmpty {
+                self.implementedPlatforms = implSet
+                let browsing = await self.root.providerRegistry.browsingProviderID ?? .appleMusic
+                let selected = implSet.contains(browsing) ? browsing : (implSet.first ?? .appleMusic)
+                playerCtrl.updatePlatformStates(implemented: implSet, selected: selected)
+            }
+        }
 
         wireCallbacks(
             playerCtrl: playerCtrl,
@@ -101,7 +120,7 @@ public final class AppLifecycleCoordinator {
             lyricsView: lyricsView,
             stage: stage,
             logCtrl: logCtrl,
-            authCtrl: authCtrl
+            accountCtrl: accountCtrl
         )
 
         // Show main interactive stage immediately without a blocking 2-second splash
@@ -114,14 +133,17 @@ public final class AppLifecycleCoordinator {
             message: "[启动计时 +\(Int((ProcessInfo.processInfo.systemUptime - launchT0) * 1000))ms] 主界面已可交互"
         )
 
-        // Attach WebKit keep-alive view without blocking main UI
+        // Attach WebKit keep-alive views without blocking main UI (YTM allocates lazily on first play)
         root.webRuntime.attach(to: playerCtrl.playerSlotView)
+        root.youtubeMusicWebRuntime.attach(to: playerCtrl.playerSlotView)
 
         // Parallel background warmup: skin decoding (off-MainActor), session restore, core services
         sessionRestoreTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let sp = AppSignpost.shared.beginInterval("SessionRestore")
-            await self.sessionCoordinator.restoreFromStorage()
+            async let amRestore: Void = self.sessionCoordinator.restoreFromStorage()
+            async let ytmRestore: Void = self.root.youtubeMusicSessionCoordinator.restoreFromStorage()
+            _ = await (amRestore, ytmRestore)
             AppSignpost.shared.endInterval("SessionRestore", sp)
         }
 
@@ -152,6 +174,7 @@ public final class AppLifecycleCoordinator {
         launchSequenceTask?.cancel()
         sessionRestoreTask?.cancel()
         sessionSyncTask?.cancel()
+        youtubeSessionSyncTask?.cancel()
         lyricsStreamTask?.cancel()
         lyricsSyncTask?.cancel()
         nowPlayingSyncTask?.cancel()
@@ -164,11 +187,13 @@ public final class AppLifecycleCoordinator {
 
         let coord = coordinator
         let engine = root.webEngine
+        let ytmEngine = root.youtubeMusicWebEngine
         let cacheStore = root.sqlCacheStore
         let lyricsRepo = lyricsRepository
         Task {
             await coord.shutdown()
             await engine.isolateAndReset()
+            await ytmEngine.isolateAndReset()
             await cacheStore.close()
             await lyricsRepo.close()
         }
@@ -193,6 +218,15 @@ public final class AppLifecycleCoordinator {
     }
 
     private func startSessionSyncObserver() {
+        youtubeSessionSyncTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await self.root.youtubeMusicSessionCoordinator.snapshots()
+            for await snap in stream {
+                guard !Task.isCancelled else { break }
+                await self.coordinator.updateProviderSession(snap.context, for: .youtubeMusic)
+                await self.root.providerRegistry.publishSessionSnapshot(snap, for: .youtubeMusic)
+            }
+        }
         sessionSyncTask = Task { [weak self] in
             guard let self else { return }
             if !(await AppleMusicAmpClient.shared.hasDeveloperToken()),
@@ -207,7 +241,7 @@ public final class AppLifecycleCoordinator {
                    let clientRec = try? await self.root.credentialVault.load(providerID: "apple_music", accountID: nil, kind: .client) {
                     await AppleMusicAmpClient.shared.setDeveloperToken(clientRec.value)
                 }
-                await self.coordinator.updateSession(snap.context)
+                await self.coordinator.updateProviderSession(snap.context, for: .appleMusic)
                 await self.root.providerRegistry.publishSessionSnapshot(snap, for: .appleMusic)
                 if let ctx = snap.context {
                     await AppleMusicAmpClient.shared.setStorefront(ctx.storefront)
@@ -218,6 +252,7 @@ public final class AppLifecycleCoordinator {
                     if snap.sessionState == .authenticated {
                         await self.coordinator.restoreSnapshotIfNeeded(providerID: ctx.providerID, accountID: ctx.accountID)
                         try? await self.root.engineRouter.prepare(sessionContext: ctx, deadlineSeconds: 30.0)
+                        await self.coordinator.markActiveEngineProvider(.appleMusic)
                     }
                 } else {
                     await AppleMusicAmpClient.shared.setUserToken(nil)
@@ -232,7 +267,7 @@ public final class AppLifecycleCoordinator {
         lyricsView: LyricsModuleView,
         stage: UnifiedStageController,
         logCtrl: LogWindowController,
-        authCtrl: AppleMusicAuthWindowController
+        accountCtrl: MultiPlatformAccountWindowController
     ) {
         authObserverToken = NotificationCenter.default.addObserver(
             forName: .appleMusicRequiresAuthentication,
@@ -240,10 +275,8 @@ public final class AppLifecycleCoordinator {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let auth = self.appleMusicAuthWindowController else { return }
-                if auth.window?.isVisible != true {
-                    auth.showAuthWindow()
-                }
+                guard let self, let account = self.multiPlatformAccountController else { return }
+                account.presentAccountCenter(selecting: .appleMusic, autoStartLogin: true)
             }
         }
 
@@ -319,13 +352,22 @@ public final class AppLifecycleCoordinator {
                 wnd.makeKeyAndOrderFront(nil)
             }
         }
-        libCtrl.onToggleAccount = { [weak authCtrl] in
-            guard let authCtrl else { return }
-            if authCtrl.window?.isVisible == true {
-                authCtrl.window?.orderOut(nil)
-            } else {
-                authCtrl.showAuthWindow()
+        playerCtrl.onSelectPlatform = { [weak self, weak playerCtrl, weak libCtrl, weak stage] providerID in
+            guard let self, let playerCtrl, let libCtrl, let stage else { return }
+            guard self.implementedPlatforms.contains(providerID) else { return }
+            if !stage.isLibraryVisible {
+                stage.setLibraryVisible(true)
             }
+            playerCtrl.updatePlatformStates(implemented: self.implementedPlatforms, selected: providerID)
+            libCtrl.switchBrowsingPlatform(to: providerID)
+        }
+        libCtrl.onToggleAccount = { [weak accountCtrl, weak libCtrl] in
+            guard let accountCtrl, let libCtrl else { return }
+            accountCtrl.toggleAccountCenter(selecting: libCtrl.currentBrowsingProviderID)
+        }
+        libCtrl.onRequestLogin = { [weak accountCtrl] providerID in
+            guard let accountCtrl else { return }
+            accountCtrl.presentAccountCenter(selecting: providerID, autoStartLogin: true)
         }
     }
 

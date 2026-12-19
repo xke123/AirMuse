@@ -1,0 +1,762 @@
+import Foundation
+import Domain
+
+// MARK: - YouTubeMusicInnerTubeParser
+
+/// Pure, strictly `Sendable` parser converting YouTube Music (`WEB_REMIX`) InnerTube JSON payloads
+/// into M.log generic `BrowseSectionModel`, `CollectionTrackPage`, and `MusicArtistDetail` models.
+public enum YouTubeMusicInnerTubeParser: Sendable {
+
+    // MARK: - Public Entry Points
+
+    public static func parseBrowseSections(
+        data: Data,
+        scope: ResourceScope,
+        routeFingerprint: String,
+        fallbackSectionTitle: String = "YouTube Music"
+    ) -> [BrowseSectionModel] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+
+        var sections: [BrowseSectionModel] = []
+        let containers = collectSectionContainers(from: root)
+
+        for (idx, container) in containers.enumerated() {
+            if let carousel = container["musicCarouselShelfRenderer"] as? [String: Any] {
+                if let sec = parseCarouselShelf(carousel, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let shelf = container["musicShelfRenderer"] as? [String: Any] {
+                if let sec = parseMusicShelf(shelf, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let playlistShelf = container["musicPlaylistShelfRenderer"] as? [String: Any] {
+                if let sec = parsePlaylistShelf(playlistShelf, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let grid = container["gridRenderer"] as? [String: Any] {
+                if let sec = parseGrid(grid, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let contShelf = container["musicShelfContinuation"] as? [String: Any] {
+                if let sec = parseMusicShelf(contShelf, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let contPlaylist = container["musicPlaylistShelfContinuation"] as? [String: Any] {
+                if let sec = parsePlaylistShelf(contPlaylist, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let contGrid = container["gridContinuation"] as? [String: Any] {
+                if let sec = parseGrid(contGrid, index: idx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                    sections.append(sec)
+                }
+            } else if let sectionListCont = container["sectionListContinuation"] as? [String: Any],
+                      let nested = sectionListCont["contents"] as? [[String: Any]] {
+                for (nIdx, item) in nested.enumerated() {
+                    if let c = item["musicCarouselShelfRenderer"] as? [String: Any],
+                       let sec = parseCarouselShelf(c, index: idx * 100 + nIdx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                        sections.append(sec)
+                    } else if let s = item["musicShelfRenderer"] as? [String: Any],
+                              let sec = parseMusicShelf(s, index: idx * 100 + nIdx, scope: scope, routeFingerprint: routeFingerprint, fallbackTitle: fallbackSectionTitle) {
+                        sections.append(sec)
+                    }
+                }
+            }
+        }
+
+        return sections
+    }
+
+    public static func parseSearchSections(
+        data: Data,
+        query: String,
+        scope: ResourceScope
+    ) -> [BrowseSectionModel] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return []
+        }
+
+        var sections: [BrowseSectionModel] = []
+        let fingerprintBase = "search:\(query)"
+
+        // Handle search continuation responses directly
+        if let contContents = root["continuationContents"] as? [String: Any],
+           let shelfCont = contContents["musicShelfContinuation"] as? [String: Any] {
+            if let sec = parseMusicShelf(shelfCont, index: 0, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                return [sec]
+            }
+            return []
+        }
+
+        let containers = collectSectionContainers(from: root)
+        for (idx, container) in containers.enumerated() {
+            if let cardShelf = container["musicCardShelfRenderer"] as? [String: Any] {
+                if let sec = parseCardShelf(cardShelf, scope: scope) {
+                    sections.append(sec)
+                }
+            } else if let shelf = container["musicShelfRenderer"] as? [String: Any] {
+                if let sec = parseMusicShelf(shelf, index: idx, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                    sections.append(sec)
+                }
+            }
+        }
+
+        return sections
+    }
+
+    public static func parseCollectionTracks(
+        data: Data,
+        identity: ResourceIdentity,
+        fingerprint: String
+    ) -> CollectionTrackPage {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return CollectionTrackPage(tracks: [])
+        }
+
+        let headerMeta = extractCollectionHeaderMetadata(from: root)
+        var tracks: [MusicTrack] = []
+        var nextToken: String?
+
+        let containers = collectSectionContainers(from: root)
+        for container in containers {
+            let shelf = (container["musicPlaylistShelfRenderer"] as? [String: Any])
+                ?? (container["musicShelfRenderer"] as? [String: Any])
+                ?? (container["musicPlaylistShelfContinuation"] as? [String: Any])
+                ?? (container["musicShelfContinuation"] as? [String: Any])
+            guard let shelf else { continue }
+
+            let contents = (shelf["contents"] as? [[String: Any]]) ?? []
+            for entry in contents {
+                if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let card = parseResponsiveListItem(
+                    row,
+                    scope: identity.scope,
+                    fallbackAlbumTitle: identity.kind == .album ? headerMeta.title : nil,
+                    fallbackAlbumID: identity.kind == .album ? identity.opaqueID : nil,
+                    fallbackArtworkURL: headerMeta.artworkURL
+                   ),
+                   let track = card.track {
+                    tracks.append(track)
+                }
+            }
+            if nextToken == nil {
+                nextToken = extractContinuationToken(from: shelf)
+            }
+        }
+
+        let nextCursor = nextToken.map {
+            PageCursor(
+                opaqueToken: $0,
+                providerID: .youtubeMusic,
+                scope: identity.scope,
+                routeFingerprint: fingerprint
+            )
+        }
+        return CollectionTrackPage(tracks: tracks, nextCursor: nextCursor, totalCount: tracks.isEmpty ? nil : tracks.count)
+    }
+
+    public static func parseArtistDetail(data: Data, artistID: String) -> MusicArtistDetail {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return MusicArtistDetail(artist: MusicArtist(id: artistID, name: "艺人", source: .youtubeMusic))
+        }
+
+        var name = "艺人"
+        var artworkURL: URL?
+        var bio: String?
+
+        if let header = root["header"] as? [String: Any] {
+            if let immersive = header["musicImmersiveHeaderRenderer"] as? [String: Any] {
+                name = extractText(from: immersive["title"]) ?? name
+                artworkURL = extractBestArtworkURL(from: immersive["thumbnail"])
+                bio = extractText(from: immersive["description"])
+            } else if let visual = header["musicVisualHeaderRenderer"] as? [String: Any] {
+                name = extractText(from: visual["title"]) ?? name
+                artworkURL = extractBestArtworkURL(from: visual["foregroundThumbnail"]) ?? extractBestArtworkURL(from: visual["thumbnail"])
+            }
+        }
+
+        var views: [ArtistViewSection] = []
+        let scope: ResourceScope = .catalog(region: nil)
+        let containers = collectSectionContainers(from: root)
+
+        for (idx, container) in containers.enumerated() {
+            let title: String
+            let items: [MusicSearchItem]
+            let kind: ArtistViewKind
+
+            if let shelf = container["musicShelfRenderer"] as? [String: Any] {
+                title = extractText(from: shelf["title"]) ?? "热门歌曲"
+                items = ((shelf["contents"] as? [[String: Any]]) ?? []).compactMap { entry in
+                    guard let row = entry["musicResponsiveListItemRenderer"] as? [String: Any],
+                          let card = parseResponsiveListItem(row, scope: scope, fallbackArtworkURL: artworkURL) else {
+                        return nil
+                    }
+                    return searchItem(from: card)
+                }
+                kind = classifyArtistViewKind(title: title, defaultKind: .topSongs)
+            } else if let carousel = container["musicCarouselShelfRenderer"] as? [String: Any] {
+                let headerObj = (carousel["header"] as? [String: Any])?["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any]
+                title = extractText(from: headerObj?["title"]) ?? "作品"
+                items = ((carousel["contents"] as? [[String: Any]]) ?? []).compactMap { entry in
+                    if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any],
+                       let card = parseTwoRowItem(twoRow, scope: scope) {
+                        return searchItem(from: card)
+                    }
+                    if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any],
+                       let card = parseResponsiveListItem(row, scope: scope, fallbackArtworkURL: artworkURL) {
+                        return searchItem(from: card)
+                    }
+                    return nil
+                }
+                kind = classifyArtistViewKind(title: title, defaultKind: .fullAlbums)
+            } else {
+                continue
+            }
+
+            if !items.isEmpty {
+                views.append(ArtistViewSection(id: "ytm-artist-\(idx)", kind: kind, title: title, items: items))
+            }
+        }
+
+        let artist = MusicArtist(id: artistID, name: name, artworkURL: artworkURL, source: .youtubeMusic)
+        return MusicArtistDetail(artist: artist, editorialNotes: bio, views: views)
+    }
+
+    // MARK: - ID Normalization
+
+    public static func normalizeCollectionBrowseID(_ id: String, kind: ResourceKind) -> String {
+        if id.hasPrefix("FEmusic_") || id.hasPrefix("VL") || id.hasPrefix("MPREb_") {
+            return id
+        }
+        switch kind {
+        case .playlist:
+            return "VL\(id)"
+        case .album:
+            if id.hasPrefix("OLAK5uy_") {
+                return "VL\(id)"
+            }
+            return id
+        default:
+            return id
+        }
+    }
+
+    // MARK: - Shared Helpers
+
+    public static func extractText(from node: Any?) -> String? {
+        guard let dict = node as? [String: Any] else { return nil }
+        if let simple = dict["simpleText"] as? String, !simple.isEmpty {
+            return simple
+        }
+        if let runs = dict["runs"] as? [[String: Any]] {
+            let text = runs.compactMap { $0["text"] as? String }.joined()
+            return text.isEmpty ? nil : text
+        }
+        return nil
+    }
+
+    public static func extractBestArtworkURL(from node: Any?) -> URL? {
+        guard let dict = node as? [String: Any] else { return nil }
+        let thumbnails: [[String: Any]]?
+        if let musicThumb = dict["musicThumbnailRenderer"] as? [String: Any],
+           let inner = musicThumb["thumbnail"] as? [String: Any] {
+            thumbnails = inner["thumbnails"] as? [[String: Any]]
+        } else if let cropped = dict["croppedSquareThumbnailRenderer"] as? [String: Any],
+                  let inner = cropped["thumbnail"] as? [String: Any] {
+            thumbnails = inner["thumbnails"] as? [[String: Any]]
+        } else if let inner = dict["thumbnail"] as? [String: Any] {
+            thumbnails = inner["thumbnails"] as? [[String: Any]]
+        } else {
+            thumbnails = dict["thumbnails"] as? [[String: Any]]
+        }
+
+        guard let bestRaw = thumbnails?.last?["url"] as? String, !bestRaw.isEmpty else {
+            return nil
+        }
+        let upgraded = upscaleThumbnailURL(bestRaw)
+        return URL(string: upgraded)
+    }
+
+    public static func parseDurationMs(_ text: String?) -> Int64 {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return 0
+        }
+        let parts = raw.split(separator: ":").compactMap { Int64($0) }
+        guard parts.count >= 2, parts.count <= 3 else { return 0 }
+        if parts.count == 2 {
+            return (parts[0] * 60 + parts[1]) * 1000
+        } else {
+            return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000
+        }
+    }
+
+    private static func upscaleThumbnailURL(_ urlString: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"=w\d+-h\d+[^&]*"#) else {
+            return urlString
+        }
+        let range = NSRange(urlString.startIndex..., in: urlString)
+        return regex.stringByReplacingMatches(in: urlString, range: range, withTemplate: "=w544-h544-l90-rj")
+    }
+
+    // MARK: - Section Container Traversal
+
+    private static func collectSectionContainers(from root: [String: Any]) -> [[String: Any]] {
+        var result: [[String: Any]] = []
+
+        if let cont = root["continuationContents"] as? [String: Any] {
+            result.append(cont)
+        }
+
+        if let contents = root["contents"] as? [String: Any] {
+            if let single = contents["singleColumnBrowseResultsRenderer"] as? [String: Any],
+               let tabs = single["tabs"] as? [[String: Any]] {
+                for tab in tabs {
+                    if let tabRenderer = tab["tabRenderer"] as? [String: Any],
+                       let sectionList = (tabRenderer["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any],
+                       let listContents = sectionList["contents"] as? [[String: Any]] {
+                        result.append(contentsOf: listContents)
+                    }
+                }
+            }
+            if let twoCol = contents["twoColumnBrowseResultsRenderer"] as? [String: Any] {
+                if let secondary = twoCol["secondaryContents"] as? [String: Any],
+                   let sectionList = secondary["sectionListRenderer"] as? [String: Any],
+                   let listContents = sectionList["contents"] as? [[String: Any]] {
+                    result.append(contentsOf: listContents)
+                }
+                if let tabs = twoCol["tabs"] as? [[String: Any]] {
+                    for tab in tabs {
+                        if let tabRenderer = tab["tabRenderer"] as? [String: Any],
+                           let sectionList = (tabRenderer["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any],
+                           let listContents = sectionList["contents"] as? [[String: Any]] {
+                            result.append(contentsOf: listContents)
+                        }
+                    }
+                }
+            }
+            if let tabbed = contents["tabbedSearchResultsRenderer"] as? [String: Any],
+               let tabs = tabbed["tabs"] as? [[String: Any]] {
+                for tab in tabs {
+                    if let tabRenderer = tab["tabRenderer"] as? [String: Any],
+                       let sectionList = (tabRenderer["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any],
+                       let listContents = sectionList["contents"] as? [[String: Any]] {
+                        result.append(contentsOf: listContents)
+                    }
+                }
+            }
+        }
+
+        return result
+    }
+
+    // MARK: - Video Filtering (Keep Pure Audio Songs Only)
+
+    private static let videoOnlySectionTitles: Set<String> = [
+        "视频", "音乐视频", "推荐音乐视频", "热门音乐视频", "新发行音乐视频",
+        "videos", "music videos", "recommended music videos", "top music videos", "new music videos"
+    ]
+
+    public static func isVideoOnlySectionTitle(_ title: String) -> Bool {
+        let normalized = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return videoOnlySectionTitles.contains(normalized)
+    }
+
+    public static func extractMusicVideoType(from navEndpoint: [String: Any]?) -> String? {
+        guard let watch = navEndpoint?["watchEndpoint"] as? [String: Any],
+              let configs = watch["watchEndpointMusicSupportedConfigs"] as? [String: Any],
+              let musicConfig = configs["watchEndpointMusicConfig"] as? [String: Any],
+              let type = musicConfig["musicVideoType"] as? String,
+              !type.isEmpty else {
+            return nil
+        }
+        return type
+    }
+
+    /// Returns `true` for MVs, UGC videos, podcast episodes, and video-labeled rows.
+    /// Pure audio tracks (`MUSIC_VIDEO_TYPE_ATV` or unlabeled audio entries) return `false`.
+    public static func isMusicVideoOrUGC(navEndpoint: [String: Any]?, subtitle: String? = nil) -> Bool {
+        if let videoType = extractMusicVideoType(from: navEndpoint) {
+            return videoType != "MUSIC_VIDEO_TYPE_ATV"
+        }
+        if let subtitle {
+            let first = subtitle.components(separatedBy: " • ").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased() ?? ""
+            if first == "视频" || first == "video" {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Shelf Parsers
+
+    private static func parseCarouselShelf(
+        _ shelf: [String: Any],
+        index: Int,
+        scope: ResourceScope,
+        routeFingerprint: String,
+        fallbackTitle: String
+    ) -> BrowseSectionModel? {
+        let header = (shelf["header"] as? [String: Any])?["musicCarouselShelfBasicHeaderRenderer"] as? [String: Any]
+        let title = extractText(from: header?["title"]) ?? fallbackTitle
+        let contents = (shelf["contents"] as? [[String: Any]]) ?? []
+        let items = contents.compactMap { entry -> MediaCardModel? in
+            if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] {
+                return parseTwoRowItem(twoRow, scope: scope)
+            }
+            if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any] {
+                return parseResponsiveListItem(row, scope: scope)
+            }
+            return nil
+        }
+        guard !items.isEmpty else { return nil }
+        let secID = "\(routeFingerprint):carousel:\(index)"
+        let next = extractContinuationToken(from: shelf).map {
+            PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+        }
+        return BrowseSectionModel(id: secID, title: title, items: items, nextCursor: next)
+    }
+
+    private static func parseMusicShelf(
+        _ shelf: [String: Any],
+        index: Int,
+        scope: ResourceScope,
+        routeFingerprint: String,
+        fallbackTitle: String
+    ) -> BrowseSectionModel? {
+        let title = extractText(from: shelf["title"]) ?? fallbackTitle
+        let contents = (shelf["contents"] as? [[String: Any]]) ?? []
+        let items = contents.compactMap { entry -> MediaCardModel? in
+            if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any] {
+                return parseResponsiveListItem(row, scope: scope)
+            }
+            if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] {
+                return parseTwoRowItem(twoRow, scope: scope)
+            }
+            return nil
+        }
+        guard !items.isEmpty else { return nil }
+        let secID = "\(routeFingerprint):shelf:\(index)"
+        let next = extractContinuationToken(from: shelf).map {
+            PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+        }
+        return BrowseSectionModel(id: secID, title: title, items: items, nextCursor: next)
+    }
+
+    private static func parsePlaylistShelf(
+        _ shelf: [String: Any],
+        index: Int,
+        scope: ResourceScope,
+        routeFingerprint: String,
+        fallbackTitle: String
+    ) -> BrowseSectionModel? {
+        let contents = (shelf["contents"] as? [[String: Any]]) ?? []
+        let items = contents.compactMap { entry -> MediaCardModel? in
+            guard let row = entry["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
+            return parseResponsiveListItem(row, scope: scope)
+        }
+        guard !items.isEmpty else { return nil }
+        let secID = "\(routeFingerprint):playlist:\(index)"
+        let next = extractContinuationToken(from: shelf).map {
+            PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+        }
+        return BrowseSectionModel(id: secID, title: fallbackTitle, items: items, nextCursor: next)
+    }
+
+    private static func parseGrid(
+        _ grid: [String: Any],
+        index: Int,
+        scope: ResourceScope,
+        routeFingerprint: String,
+        fallbackTitle: String
+    ) -> BrowseSectionModel? {
+        let header = (grid["header"] as? [String: Any])?["gridHeaderRenderer"] as? [String: Any]
+        let title = extractText(from: header?["title"]) ?? fallbackTitle
+        let entries = (grid["items"] as? [[String: Any]]) ?? []
+        let items = entries.compactMap { entry -> MediaCardModel? in
+            guard let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] else { return nil }
+            return parseTwoRowItem(twoRow, scope: scope)
+        }
+        guard !items.isEmpty else { return nil }
+        let secID = "\(routeFingerprint):grid:\(index)"
+        let next = extractContinuationToken(from: grid).map {
+            PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+        }
+        return BrowseSectionModel(id: secID, title: title, items: items, nextCursor: next)
+    }
+
+    private static func parseCardShelf(_ card: [String: Any], scope: ResourceScope) -> BrowseSectionModel? {
+        let title = extractText(from: card["title"]) ?? ""
+        let subtitle = extractText(from: card["subtitle"]) ?? ""
+        let artworkURL = extractBestArtworkURL(from: card["thumbnail"])
+        let headerTitle = extractText(from: (card["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"].flatMap { ($0 as? [String: Any])?["title"] }) ?? "最佳结果"
+
+        var items: [MediaCardModel] = []
+        if let nav = card["onTap"] as? [String: Any],
+           let mainCard = buildCard(title: title, subtitle: subtitle, artworkURL: artworkURL, navEndpoint: nav, scope: scope, durationMs: 0) {
+            items.append(mainCard)
+        }
+        if let contents = card["contents"] as? [[String: Any]] {
+            for entry in contents {
+                if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let subCard = parseResponsiveListItem(row, scope: scope) {
+                    items.append(subCard)
+                }
+            }
+        }
+        guard !items.isEmpty else { return nil }
+        return BrowseSectionModel(id: "search:top", title: headerTitle, items: items)
+    }
+
+    // MARK: - Item Parsers
+
+    private static func parseTwoRowItem(_ renderer: [String: Any], scope: ResourceScope) -> MediaCardModel? {
+        guard let title = extractText(from: renderer["title"]), !title.isEmpty else { return nil }
+        let subtitle = extractText(from: renderer["subtitle"]) ?? ""
+        let artworkURL = extractBestArtworkURL(from: renderer["thumbnailRenderer"])
+        let nav = renderer["navigationEndpoint"] as? [String: Any]
+        return buildCard(title: title, subtitle: subtitle, artworkURL: artworkURL, navEndpoint: nav, scope: scope, durationMs: 0)
+    }
+
+    private static func parseResponsiveListItem(
+        _ renderer: [String: Any],
+        scope: ResourceScope,
+        fallbackAlbumTitle: String? = nil,
+        fallbackAlbumID: String? = nil,
+        fallbackArtworkURL: URL? = nil
+    ) -> MediaCardModel? {
+        let flexCols = (renderer["flexColumns"] as? [[String: Any]]) ?? []
+        guard !flexCols.isEmpty else { return nil }
+
+        let titleCol = (flexCols[0]["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any])
+        guard let title = extractText(from: titleCol?["text"]), !title.isEmpty else { return nil }
+
+        let subtitleCol = flexCols.count > 1 ? (flexCols[1]["musicResponsiveListItemFlexColumnRenderer"] as? [String: Any]) : nil
+        let rawSubtitle = extractText(from: subtitleCol?["text"]) ?? ""
+
+        // Duration from fixedColumns[0] or trailing bullet segment
+        var durationMs: Int64 = 0
+        if let fixedCols = renderer["fixedColumns"] as? [[String: Any]],
+           let firstFixed = fixedCols.first?["musicResponsiveListItemFixedColumnRenderer"] as? [String: Any] {
+            durationMs = parseDurationMs(extractText(from: firstFixed["text"]))
+        }
+
+        let subtitleParts = rawSubtitle.components(separatedBy: " • ").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        var artistName = subtitleParts.first ?? rawSubtitle
+        var albumTitle = fallbackAlbumTitle ?? ""
+        if subtitleParts.count >= 2 {
+            // Strip trailing duration token (e.g. "3:45") if present
+            if durationMs == 0, let last = subtitleParts.last, last.contains(":") {
+                let parsed = parseDurationMs(last)
+                if parsed > 0 {
+                    durationMs = parsed
+                }
+            }
+            if ["歌曲", "Song", "视频", "Video"].contains(subtitleParts[0]) && subtitleParts.count >= 2 {
+                artistName = subtitleParts[1]
+                if albumTitle.isEmpty && subtitleParts.count >= 3 && !subtitleParts[2].contains(":") {
+                    albumTitle = subtitleParts[2]
+                }
+            } else if albumTitle.isEmpty && subtitleParts.count >= 2 && !subtitleParts[1].contains(":") {
+                albumTitle = subtitleParts[1]
+            }
+        }
+
+        let artworkURL = extractBestArtworkURL(from: renderer["thumbnail"]) ?? fallbackArtworkURL
+
+        let playNav = ((((renderer["overlay"] as? [String: Any])?["musicItemThumbnailOverlayRenderer"] as? [String: Any])?["content"] as? [String: Any])?["musicPlayButtonRenderer"] as? [String: Any])?["playNavigationEndpoint"] as? [String: Any]
+        let titleRuns = ((titleCol?["text"] as? [String: Any])?["runs"] as? [[String: Any]]) ?? []
+        let titleNav = titleRuns.first?["navigationEndpoint"] as? [String: Any]
+
+        var videoID = (renderer["playlistItemData"] as? [String: Any])?["videoId"] as? String
+        if videoID == nil || videoID?.isEmpty == true {
+            videoID = (playNav?["watchEndpoint"] as? [String: Any])?["videoId"] as? String
+        }
+        if videoID == nil || videoID?.isEmpty == true {
+            videoID = (titleNav?["watchEndpoint"] as? [String: Any])?["videoId"] as? String
+        }
+
+        if let videoID, !videoID.isEmpty {
+            let track = MusicTrack(
+                id: videoID,
+                title: title,
+                artistName: artistName,
+                albumTitle: albumTitle,
+                durationMs: durationMs,
+                artworkURL: artworkURL,
+                providerID: ProviderID.youtubeMusic.rawValue,
+                providerTrackID: videoID,
+                albumID: fallbackAlbumID,
+                isLibrary: scope.isLibrary
+            )
+            let identity = ResourceIdentity(providerID: .youtubeMusic, kind: .song, opaqueID: videoID, scope: scope)
+            return MediaCardModel(
+                identity: identity,
+                title: title,
+                subtitle: rawSubtitle.isEmpty ? artistName : rawSubtitle,
+                artworkURL: artworkURL,
+                track: track
+            )
+        }
+
+        // Otherwise inspect browseEndpoint (albums, playlists, artists)
+        let nav = renderer["navigationEndpoint"] as? [String: Any]
+        return buildCard(title: title, subtitle: rawSubtitle, artworkURL: artworkURL, navEndpoint: nav, scope: scope, durationMs: durationMs)
+    }
+
+    private static func buildCard(
+        title: String,
+        subtitle: String,
+        artworkURL: URL?,
+        navEndpoint: [String: Any]?,
+        scope: ResourceScope,
+        durationMs: Int64
+    ) -> MediaCardModel? {
+        guard let navEndpoint else { return nil }
+
+        if let watch = navEndpoint["watchEndpoint"] as? [String: Any],
+           let videoID = watch["videoId"] as? String, !videoID.isEmpty {
+            let artistPart = subtitle.components(separatedBy: " • ").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? subtitle
+            let track = MusicTrack(
+                id: videoID,
+                title: title,
+                artistName: artistPart,
+                albumTitle: "",
+                durationMs: durationMs,
+                artworkURL: artworkURL,
+                providerID: ProviderID.youtubeMusic.rawValue,
+                providerTrackID: videoID,
+                isLibrary: scope.isLibrary
+            )
+            let identity = ResourceIdentity(providerID: .youtubeMusic, kind: .song, opaqueID: videoID, scope: scope)
+            return MediaCardModel(identity: identity, title: title, subtitle: subtitle, artworkURL: artworkURL, track: track)
+        }
+
+        if let browse = navEndpoint["browseEndpoint"] as? [String: Any],
+           let browseID = browse["browseId"] as? String, !browseID.isEmpty {
+            let pageType = ((browse["browseEndpointContextSupportedConfigs"] as? [String: Any])?["browseEndpointContextMusicConfig"] as? [String: Any])?["pageType"] as? String ?? ""
+            let kind: ResourceKind
+            if pageType == "MUSIC_PAGE_TYPE_ALBUM" || browseID.hasPrefix("MPREb_") {
+                kind = .album
+            } else if pageType == "MUSIC_PAGE_TYPE_ARTIST" || browseID.hasPrefix("UC") {
+                kind = .artist
+            } else {
+                kind = .playlist
+            }
+            let identity = ResourceIdentity(providerID: .youtubeMusic, kind: kind, opaqueID: browseID, scope: scope)
+            return MediaCardModel(identity: identity, title: title, subtitle: subtitle, artworkURL: artworkURL)
+        }
+
+        if let watchPlaylist = navEndpoint["watchPlaylistEndpoint"] as? [String: Any],
+           let playlistID = watchPlaylist["playlistId"] as? String, !playlistID.isEmpty {
+            let kind: ResourceKind = playlistID.hasPrefix("RDAM") ? .station : .playlist
+            let identity = ResourceIdentity(providerID: .youtubeMusic, kind: kind, opaqueID: playlistID, scope: scope)
+            return MediaCardModel(identity: identity, title: title, subtitle: subtitle, artworkURL: artworkURL)
+        }
+
+        return nil
+    }
+
+    // MARK: - Header & Continuation Helpers
+
+    private static func extractCollectionHeaderMetadata(from root: [String: Any]) -> (title: String?, artworkURL: URL?) {
+        if let header = root["header"] as? [String: Any] {
+            if let responsive = header["musicResponsiveHeaderRenderer"] as? [String: Any] {
+                return (extractText(from: responsive["title"]), extractBestArtworkURL(from: responsive["thumbnail"]))
+            }
+            if let detail = header["musicDetailHeaderRenderer"] as? [String: Any] {
+                return (extractText(from: detail["title"]), extractBestArtworkURL(from: detail["thumbnail"]))
+            }
+            if let editable = header["musicEditablePlaylistDetailHeaderRenderer"] as? [String: Any],
+               let inner = (editable["header"] as? [String: Any])?["musicDetailHeaderRenderer"] as? [String: Any] {
+                return (extractText(from: inner["title"]), extractBestArtworkURL(from: inner["thumbnail"]))
+            }
+        }
+        // twoColumnBrowseResultsRenderer puts header inside tabs[0].tabRenderer.content.sectionListRenderer.contents[0]
+        if let twoCol = (root["contents"] as? [String: Any])?["twoColumnBrowseResultsRenderer"] as? [String: Any],
+           let tabs = twoCol["tabs"] as? [[String: Any]],
+           let sectionContents = (((tabs.first?["tabRenderer"] as? [String: Any])?["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any])?["contents"] as? [[String: Any]],
+           let first = sectionContents.first {
+            if let responsive = first["musicResponsiveHeaderRenderer"] as? [String: Any] {
+                return (extractText(from: responsive["title"]), extractBestArtworkURL(from: responsive["thumbnail"]))
+            }
+            if let editable = first["musicEditablePlaylistDetailHeaderRenderer"] as? [String: Any],
+               let inner = (editable["header"] as? [String: Any])?["musicResponsiveHeaderRenderer"] as? [String: Any] {
+                return (extractText(from: inner["title"]), extractBestArtworkURL(from: inner["thumbnail"]))
+            }
+        }
+        return (nil, nil)
+    }
+
+    private static func extractContinuationToken(from shelf: [String: Any]) -> String? {
+        if let continuations = shelf["continuations"] as? [[String: Any]] {
+            for cont in continuations {
+                if let next = cont["nextContinuationData"] as? [String: Any],
+                   let token = next["continuation"] as? String, !token.isEmpty {
+                    return token
+                }
+            }
+        }
+        if let contents = shelf["contents"] as? [[String: Any]] {
+            for item in contents.reversed() {
+                if let contItem = item["continuationItemRenderer"] as? [String: Any],
+                   let endpoint = contItem["continuationEndpoint"] as? [String: Any],
+                   let cmd = endpoint["continuationCommand"] as? [String: Any],
+                   let token = cmd["token"] as? String, !token.isEmpty {
+                    return token
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func searchItem(from card: MediaCardModel) -> MusicSearchItem {
+        switch card.identity.kind {
+        case .song:
+            let track = card.track ?? MusicTrack(
+                id: card.identity.opaqueID,
+                title: card.title,
+                artistName: card.subtitle,
+                artworkURL: card.artworkURL,
+                source: .youtubeMusic
+            )
+            return .track(track)
+        case .album:
+            return .album(MusicAlbum(
+                id: card.identity.opaqueID,
+                title: card.title,
+                artistName: card.subtitle,
+                artworkURL: card.artworkURL,
+                source: .youtubeMusic
+            ))
+        case .artist:
+            return .artist(MusicArtist(
+                id: card.identity.opaqueID,
+                name: card.title,
+                artworkURL: card.artworkURL,
+                source: .youtubeMusic
+            ))
+        default:
+            return .playlist(MusicPlaylist(
+                id: card.identity.opaqueID,
+                name: card.title,
+                description: card.subtitle,
+                artworkURL: card.artworkURL,
+                providerID: ProviderID.youtubeMusic.rawValue,
+                providerPlaylistID: card.identity.opaqueID
+            ))
+        }
+    }
+
+    private static func classifyArtistViewKind(title: String, defaultKind: ArtistViewKind) -> ArtistViewKind {
+        let lower = title.lowercased()
+        if lower.contains("song") || lower.contains("歌曲") { return .topSongs }
+        if lower.contains("album") || lower.contains("专辑") { return .fullAlbums }
+        if lower.contains("single") || lower.contains("单曲") { return .singles }
+        if lower.contains("playlist") || lower.contains("歌单") { return .featuredPlaylists }
+        if lower.contains("like") || lower.contains("fans") || lower.contains("相似") { return .similarArtists }
+        return defaultKind
+    }
+}

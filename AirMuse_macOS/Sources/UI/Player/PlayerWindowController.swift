@@ -270,6 +270,11 @@ open class PlayerWindowController: NSWindowController {
         }
     }
 
+    public func updatePlatformStates(implemented: Set<ProviderID>, selected: ProviderID) {
+        playerView.updatePlatformStates(implemented: implemented, selected: selected)
+        miniPlayerView.updateSourcePlatform(selected)
+    }
+
     public func updateFavoriteState(isFavorited: Bool?, isPending: Bool = false, isEnabled: Bool = true) {
         playerView.setFavoriteState(isFavorited: isFavorited, isPending: isPending, isEnabled: isEnabled)
         miniPlayerView.setFavoriteState(isFavorited: isFavorited, isPending: isPending, isEnabled: isEnabled)

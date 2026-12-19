@@ -318,6 +318,22 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
 
     // MARK: - Public State Controls
 
+    public var currentTabTitles: [String] {
+        (0..<tabSegment.segmentCount).compactMap { tabSegment.label(forSegment: $0) }
+    }
+
+    public func setTabTitles(_ titles: [String], selectedIndex: Int = 0) {
+        guard !titles.isEmpty else { return }
+        tabSegment.segmentCount = titles.count
+        for (i, title) in titles.enumerated() {
+            tabSegment.setLabel(title, forSegment: i)
+        }
+        let clamped = min(max(0, selectedIndex), titles.count - 1)
+        selectedTabIndex = clamped
+        tabSegment.selectedSegment = clamped
+        needsLayout = true
+    }
+
     public func selectTab(index: Int) {
         guard index >= 0 && index < tabSegment.segmentCount else { return }
         selectedTabIndex = index
@@ -404,6 +420,11 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
             win.makeKey()
         }
         win.makeFirstResponder(searchField)
+    }
+
+    public func setCatalogScopeTitle(_ title: String) {
+        scopeSegment.setLabel(title, forSegment: 0)
+        needsLayout = true
     }
 
     public func setSearchScope(_ scopeIndex: Int) {

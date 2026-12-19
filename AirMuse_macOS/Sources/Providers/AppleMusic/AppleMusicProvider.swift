@@ -1029,6 +1029,9 @@ public actor AppleMusicProvider:
     // MARK: - MusicLyricsProvider
 
     public func fetchLyrics(for track: MusicTrack) async throws -> LyricsDocument? {
+        guard track.providerID.isEmpty || track.providerID == ProviderID.appleMusic.rawValue else {
+            return nil
+        }
         let gen = await sessionAdapter.currentGeneration
         let songID = track.providerTrackID.isEmpty ? track.id : track.providerTrackID
 

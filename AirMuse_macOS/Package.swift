@@ -112,7 +112,7 @@ let package = Package(
         // ─── Providers UI (isolated from generic UI) ──────────────────
         .target(
             name: "ProvidersUI",
-            dependencies: ["Domain", "DesignSystem", "Providers", "Infrastructure"],
+            dependencies: ["Domain", "DesignSystem", "PlatformRuntime", "Providers", "Infrastructure"],
             path: "Sources/ProvidersUI",
             swiftSettings: sharedSwiftSettings
         ),
@@ -154,7 +154,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DesignSystemTests",
-            dependencies: ["DesignSystem", "UI", "Domain", "Playback", "Providers"],
+            dependencies: ["DesignSystem", "UI", "Domain", "Playback", "Providers", "ProvidersUI"],
             path: "Tests/DesignSystemTests",
             swiftSettings: sharedSwiftSettings
         ),

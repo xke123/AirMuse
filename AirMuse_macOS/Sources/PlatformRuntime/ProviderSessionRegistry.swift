@@ -237,6 +237,14 @@ public actor ProviderSessionRegistry: DiagnosticSnapshotProvider {
         generations[providerID] ?? 0
     }
 
+    public func sessionSnapshot(for providerID: ProviderID) -> SessionSnapshot? {
+        fullSnapshots[providerID]
+    }
+
+    public func allSessionSnapshots() -> [ProviderID: SessionSnapshot] {
+        fullSnapshots
+    }
+
     public func publishSessionSnapshot(_ snapshot: SessionSnapshot, for providerID: ProviderID) {
         let prevGen = generations[providerID] ?? 0
         let prevState = sessionStates[providerID] ?? .signedOut

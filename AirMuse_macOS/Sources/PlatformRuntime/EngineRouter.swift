@@ -39,8 +39,9 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
     private var activeProviderID: ProviderID?
     private var activeEngine: (any PlaybackEngineProtocol)?
     private var activeEngineID: UUID?
+    private var activeSessionID: UUID?
     private var routingGeneration: UInt64 = 0
-    private var candidateEngines: [UUID: (providerID: ProviderID, engine: any PlaybackEngineProtocol)] = [:]
+    private var candidateEngines: [UUID: (providerID: ProviderID, engine: any PlaybackEngineProtocol, sessionID: UUID)] = [:]
     private var activeEventTask: Task<Void, Never>?
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     public private(set) var handoffState: HandoffState = .idle
@@ -103,7 +104,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
         }
 
         let candidateID = await candidateEngine.engineInstanceID
-        candidateEngines[candidateID] = (providerID: targetProvider, engine: candidateEngine)
+        candidateEngines[candidateID] = (providerID: targetProvider, engine: candidateEngine, sessionID: sessionContext.sessionID)
         handoffState = .preparingCandidate(candidateID)
 
         AppLogger.shared.emit(
@@ -232,6 +233,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
         activeEngine = verifiedCandidate.engine
         activeEngineID = candidateEngineID
         activeProviderID = verifiedCandidate.providerID
+        activeSessionID = verifiedCandidate.sessionID
         handoffState = .active(candidateEngineID)
 
         AppLogger.shared.emit(
@@ -323,7 +325,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
         )
 
         let stopContext = PlaybackOperationContext(
-            sessionID: UUID(),
+            sessionID: activeSessionID ?? UUID(),
             engineInstanceID: oldID,
             operationID: routingGeneration,
             trackID: ""
@@ -334,6 +336,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
             activeEngine = nil
             activeEngineID = nil
             activeProviderID = nil
+            activeSessionID = nil
             handoffState = .idle
             AppLogger.shared.emit(
                 eventName: "audio.ownership.release_confirmed",
@@ -411,6 +414,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
            currentProvider == targetProvider,
            let engine = activeEngine {
             try await engine.prepare(sessionContext: sessionContext, deadlineSeconds: deadlineSeconds)
+            activeSessionID = sessionContext.sessionID
             _ = currentID
             return
         }
@@ -446,6 +450,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
         activeEngine = nil
         activeEngineID = nil
         activeProviderID = nil
+        activeSessionID = nil
         handoffState = .idle
     }
 }

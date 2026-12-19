@@ -92,6 +92,8 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     private let randomizer: any QueueRandomizer
 
     private var activeSession: SessionContext?
+    private var sessionsByProvider: [ProviderID: SessionContext] = [:]
+    private var activeEngineProviderID: ProviderID?
     private var playbackGeneration: UInt64 = 0
     private var transportRevision: UInt64 = 0
     private var activePlayGeneration: UInt64 = 0
@@ -151,6 +153,9 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
 
     public func start(session: SessionContext? = nil) async {
         self.activeSession = session
+        if let session {
+            sessionsByProvider[ProviderID(rawValue: session.providerID)] = session
+        }
         queueManager.setSessionScope(Self.sessionScope(for: session))
         eventTask?.cancel()
         let stream = await self.engine.events()
@@ -169,6 +174,9 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         let accountChanged = prevSession?.accountID != session?.accountID || prevSession?.providerID != session?.providerID
         let sessionChanged = prevSession?.sessionID != session?.sessionID || prevSession?.generation != session?.generation
         self.activeSession = session
+        if let session {
+            sessionsByProvider[ProviderID(rawValue: session.providerID)] = session
+        }
         let newScope = Self.sessionScope(for: session)
 
         if session == nil && sessionChanged {
@@ -183,6 +191,31 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         } else if sessionChanged {
             queueManager.setSessionScope(newScope)
             await publishToStore(includeQueue: true)
+        }
+    }
+
+    /// Records which platform's engine is currently active in the underlying router
+    /// (e.g. after startup pre-warming).
+    public func markActiveEngineProvider(_ providerID: ProviderID?) {
+        activeEngineProviderID = providerID
+    }
+
+    /// Registers or clears a session for a specific platform without disturbing playback
+    /// on another platform when the user signs in/out elsewhere.
+    public func updateProviderSession(_ session: SessionContext?, for providerID: ProviderID) async {
+        if let session {
+            sessionsByProvider[providerID] = session
+            if activeSession == nil || activeSession?.providerID == providerID.rawValue {
+                await updateSession(session)
+            }
+        } else {
+            sessionsByProvider.removeValue(forKey: providerID)
+            if activeEngineProviderID == providerID {
+                activeEngineProviderID = nil
+            }
+            if activeSession?.providerID == providerID.rawValue {
+                await updateSession(nil)
+            }
         }
     }
 
@@ -304,6 +337,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: head.track.providerTrackID.isEmpty ? head.track.id : head.track.providerTrackID,
+                providerID: ProviderID(rawValue: head.track.providerID),
                 title: head.track.title
             )
             await initiatePlayback(for: head, target: target)
@@ -539,6 +573,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         let initialTarget = PlaybackTarget(
             kind: resolvedKind,
             providerResourceID: resourceID,
+            providerID: ProviderID(rawValue: selected.track.providerID),
             title: selected.track.title,
             storefront: activeSession?.storefront
         )
@@ -566,6 +601,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         let target = PlaybackTarget(
             kind: resolvedKind,
             providerResourceID: chosenResourceID,
+            providerID: ProviderID(rawValue: chosen.track.providerID),
             title: chosen.track.title,
             storefront: activeSession?.storefront
         )
@@ -779,6 +815,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: next.track.providerTrackID.isEmpty ? next.track.id : next.track.providerTrackID,
+                providerID: ProviderID(rawValue: next.track.providerID),
                 title: next.track.title
             )
             await initiatePlayback(for: next, target: target)
@@ -815,6 +852,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: prev.track.providerTrackID.isEmpty ? prev.track.id : prev.track.providerTrackID,
+                providerID: ProviderID(rawValue: prev.track.providerID),
                 title: prev.track.title
             )
             await initiatePlayback(for: prev, target: target)
@@ -854,6 +892,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: next.track.providerTrackID.isEmpty ? next.track.id : next.track.providerTrackID,
+                providerID: ProviderID(rawValue: next.track.providerID),
                 title: next.track.title
             )
             await initiatePlayback(for: next, target: target)
@@ -1075,6 +1114,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: next.track.providerTrackID.isEmpty ? next.track.id : next.track.providerTrackID,
+                providerID: ProviderID(rawValue: next.track.providerID),
                 title: next.track.title
             )
             await initiatePlayback(for: next, target: target)
@@ -1322,23 +1362,57 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             if needsPlayItemExecution, let target = activeTargetResource, desiredTransport == .playing {
                 needsPlayItemExecution = false
                 let targetGen = playbackGeneration
+
+                let targetProviderID: ProviderID = !target.providerID.isUnknown
+                    ? target.providerID
+                    : ProviderID(rawValue: desiredTrack?.providerID ?? activeSession?.providerID ?? "")
+                let targetSession = sessionsByProvider[targetProviderID] ?? activeSession
+                var effectiveSessionID = targetSession?.sessionID ?? sessionID
+                var effectiveEngineID = engineID
+
+                if !targetProviderID.isUnknown,
+                   let currentProvider = activeEngineProviderID,
+                   currentProvider != targetProviderID,
+                   let targetSession {
+                    do {
+                        try await engine.prepare(sessionContext: targetSession, deadlineSeconds: 25.0)
+                        guard targetGen == playbackGeneration else { continue }
+                        activeEngineProviderID = targetProviderID
+                        activeSession = targetSession
+                        effectiveSessionID = targetSession.sessionID
+                        effectiveEngineID = await engine.engineInstanceID
+                    } catch {
+                        if targetGen == playbackGeneration {
+                            actualStatus = .failed(error.localizedDescription)
+                            queueManager.markPendingFailed()
+                            await publishToStore(includeQueue: true)
+                        }
+                        continue
+                    }
+                }
+
                 let ctx = PlaybackOperationContext(
-                    sessionID: sessionID,
-                    engineInstanceID: engineID,
+                    sessionID: effectiveSessionID,
+                    engineInstanceID: effectiveEngineID,
                     operationID: targetGen,
                     trackID: target.providerResourceID
                 )
 
                 do {
                     try await engine.execute(.playItem(id: target.providerResourceID, kind: target.kind, startIndex: 0), context: ctx)
+                    if !targetProviderID.isUnknown {
+                        activeEngineProviderID = targetProviderID
+                    }
                 } catch CoreError.engineUnavailable {
-                    if let session = activeSession, targetGen == playbackGeneration {
+                    if let session = targetSession, targetGen == playbackGeneration {
                         do {
                             try await engine.prepare(sessionContext: session, deadlineSeconds: 25.0)
                             if targetGen == playbackGeneration {
+                                activeEngineProviderID = targetProviderID.isUnknown ? nil : targetProviderID
+                                activeSession = session
                                 let freshEngineID = await engine.engineInstanceID
                                 let retryCtx = PlaybackOperationContext(
-                                    sessionID: sessionID,
+                                    sessionID: session.sessionID,
                                     engineInstanceID: freshEngineID,
                                     operationID: targetGen,
                                     trackID: target.providerResourceID
@@ -1617,6 +1691,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let target = PlaybackTarget(
                 kind: .song,
                 providerResourceID: next.track.providerTrackID.isEmpty ? next.track.id : next.track.providerTrackID,
+                providerID: ProviderID(rawValue: next.track.providerID),
                 title: next.track.title
             )
             await initiatePlayback(for: next, target: target)

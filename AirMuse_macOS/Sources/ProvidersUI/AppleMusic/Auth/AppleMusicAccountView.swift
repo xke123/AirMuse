@@ -13,7 +13,7 @@ import Infrastructure
 // MARK: - Local Flipped Card & Pill Controls
 
 @MainActor
-private final class AuthCardView: NSView {
+final class AuthCardView: NSView {
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
@@ -32,7 +32,7 @@ private final class AuthCardView: NSView {
 }
 
 @MainActor
-private final class AuthStatusPillView: NSView {
+final class AuthStatusPillView: NSView {
     private let label = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
@@ -89,7 +89,7 @@ private final class AuthStatusPillView: NSView {
 }
 
 @MainActor
-private final class AuthActionButton: NSView {
+final class AuthActionButton: NSView {
     enum Style {
         case primary
         case secondary
@@ -316,27 +316,21 @@ private final class AppleMusicEmblemView: NSView {
     }
 }
 
-// MARK: - AppleMusicAccountView
+// MARK: - AppleMusicAccountContentView
 
-/// Native Liquid Glass view showing real-time Apple Music session state,
-/// separation of Web login vs Developer API authorization, and account controls.
+/// Reusable flipped body view for Apple Music account details, capabilities, actions,
+/// and embedded WebKit login overlay. Hosted inside either standalone `AppleMusicAccountView`
+/// or the centralized `MultiPlatformAccountView`.
 @MainActor
-open class AppleMusicAccountView: GlassPanel {
+public final class AppleMusicAccountContentView: NSView {
+    public override var isFlipped: Bool { true }
 
     public var onLoginClicked: (() -> Void)?
     public var onSignOutClicked: (() -> Void)?
     public var onSwitchAccountClicked: (() -> Void)?
     public var onReverifyClicked: (() -> Void)?
     public var onResetSessionClicked: (() -> Void)?
-    public var onCloseClicked: (() -> Void)?
     public var onCancelWebLogin: (() -> Void)?
-
-    // MARK: - Top Glass Bar Controls (on non-flipped GlassPanel root)
-
-    private let topBarTitleLabel = NSTextField(labelWithString: "Apple Music 账号与认证")
-    private let closeButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-
-    // MARK: - Body Subviews (inside flipped `contentView`)
 
     private let heroContainer = NSView()
     private let emblemView = AppleMusicEmblemView()
@@ -373,7 +367,7 @@ open class AppleMusicAccountView: GlassPanel {
     private lazy var resetButton = AuthActionButton(title: "重置会话", symbolName: "arrow.counterclockwise", style: .secondary)
     private var visibleActionButtons: [AuthActionButton] = []
 
-    // Embedded Web Login Overlay (inside flipped `contentView`)
+    // Embedded Web Login Overlay
     private let webLoginContainer = NSView()
     private let webLoginTopBar = NSView()
     private let webLoginDivider = NSView()
@@ -384,9 +378,7 @@ open class AppleMusicAccountView: GlassPanel {
     private var embeddedWebView: WKWebView?
 
     private var currentWebState: AppleMusicWebSessionState = .loggedOut
-    private var isWebLoginPresented = false
-
-    // MARK: - Init
+    public private(set) var isWebLoginPresented = false
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -398,54 +390,19 @@ open class AppleMusicAccountView: GlassPanel {
         setupUI()
     }
 
-    // MARK: - Setup UI
-
     private func setupUI() {
-        alwaysShowGlassBars = true
-        hasMainGloss = false
-        cornerRadius = OriginalDesignTokens.BaseMetrics.glassCornerRadius
-
-        // Top glass bar (non-flipped coordinates on `self`)
-        topBarTitleLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-        topBarTitleLabel.textColor = OriginalDesignTokens.Colors.glassBarForeground
-        topBarTitleLabel.lineBreakMode = .byTruncatingTail
-        topBarTitleLabel.maximumNumberOfLines = 1
-        topBarTitleLabel.cell?.usesSingleLineMode = true
-        topBarTitleLabel.isBezeled = false
-        topBarTitleLabel.drawsBackground = false
-        topBarTitleLabel.isEditable = false
-        topBarTitleLabel.isSelectable = false
-        addSubview(topBarTitleLabel)
-
-        closeButton.enableDarkHalo = false
-        closeButton.toolTip = "关闭窗口"
-        closeButton.onClick = { [weak self] in self?.onCloseClicked?() }
-        addSubview(closeButton)
-
-        // Body content inside flipped `contentView`
+        wantsLayer = true
         setupHeroHeader()
         setupSessionCard()
         setupAPICard()
         setupNoticeBox()
         setupButtons()
         setupWebLoginContainer()
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAccountAppearanceChange),
-            name: GlassInteractionCoordinator.modeDidChangeNotification,
-            object: nil
-        )
-        reloadGlassBarSymbols()
         updateButtonVisibility()
     }
 
-    isolated deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
     private func setupHeroHeader() {
-        contentView.addSubview(heroContainer)
+        addSubview(heroContainer)
         heroContainer.addSubview(emblemView)
 
         heroTitleLabel.font = NSFont.systemFont(ofSize: 15, weight: .bold)
@@ -466,7 +423,7 @@ open class AppleMusicAccountView: GlassPanel {
     }
 
     private func setupSessionCard() {
-        contentView.addSubview(sessionCard)
+        addSubview(sessionCard)
 
         accountTitleLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         accountTitleLabel.textColor = NSColor(white: 0.58, alpha: 1.0)
@@ -498,7 +455,7 @@ open class AppleMusicAccountView: GlassPanel {
     }
 
     private func setupAPICard() {
-        contentView.addSubview(apiCard)
+        addSubview(apiCard)
 
         apiTitleLabel.font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         apiTitleLabel.textColor = NSColor(white: 0.94, alpha: 1.0)
@@ -542,7 +499,7 @@ open class AppleMusicAccountView: GlassPanel {
         noticeBox.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.03).cgColor
         noticeBox.layer?.borderWidth = 0.5
         noticeBox.layer?.borderColor = NSColor(white: 1.0, alpha: 0.07).cgColor
-        contentView.addSubview(noticeBox)
+        addSubview(noticeBox)
 
         let cfg = NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
         noticeIconView.image = NSImage(systemSymbolName: "lock.shield.fill", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
@@ -560,7 +517,7 @@ open class AppleMusicAccountView: GlassPanel {
     }
 
     private func setupButtons() {
-        contentView.addSubview(buttonContainer)
+        addSubview(buttonContainer)
 
         loginButton.onClick = { [weak self] in self?.loginClicked() }
         signOutButton.onClick = { [weak self] in self?.signOutClicked() }
@@ -581,7 +538,7 @@ open class AppleMusicAccountView: GlassPanel {
         webLoginContainer.layer?.borderWidth = 0.5
         webLoginContainer.layer?.borderColor = NSColor(white: 1.0, alpha: 0.14).cgColor
         webLoginContainer.isHidden = true
-        contentView.addSubview(webLoginContainer)
+        addSubview(webLoginContainer)
 
         webLoginTopBar.wantsLayer = true
         webLoginTopBar.layer?.backgroundColor = NSColor(white: 0.14, alpha: 1.0).cgColor
@@ -611,48 +568,15 @@ open class AppleMusicAccountView: GlassPanel {
         webLoginContainer.addSubview(webWarningLabel)
     }
 
-    @objc private func handleAccountAppearanceChange() {
-        reloadGlassBarSymbols()
-        needsLayout = true
-    }
-
-    private func reloadGlassBarSymbols() {
-        let s = GlassInteractionCoordinator.shared.uiScale
-        topBarTitleLabel.font = NSFont.systemFont(ofSize: 10.5 * s, weight: .medium)
-        closeButton.setSymbol(name: "xmark", pointSize: 8.5 * s, weight: .bold)
-    }
-
-    // MARK: - Layout
-
-    open override func layout() {
+    public override func layout() {
         super.layout()
-        layoutTopGlassBar()
-        layoutBody(in: contentView.bounds)
-    }
-
-    private func layoutTopGlassBar() {
-        let s = GlassInteractionCoordinator.shared.uiScale
-        let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
-        let wb = 13.0 * s
-        let barY = bounds.height - capH
-        let btnY = barY + (capH - wb) * 0.5
-
-        closeButton.frame = NSRect(x: bounds.width - 14.0 * s - wb, y: btnY, width: wb, height: wb)
-
-        let titleH = min(capH, ceil(topBarTitleLabel.intrinsicContentSize.height))
-        let titleX = 14.0 * s
-        topBarTitleLabel.frame = NSRect(
-            x: titleX,
-            y: barY + floor((capH - titleH) * 0.5),
-            width: max(40, closeButton.frame.minX - 10.0 * s - titleX),
-            height: titleH
-        )
+        layoutBody(in: bounds)
     }
 
     private func layoutBody(in bounds: NSRect) {
         guard bounds.width > 40, bounds.height > 40 else { return }
         let padX: CGFloat = 16
-        let topPad: CGFloat = 14
+        let topPad: CGFloat = 12
         let bottomPad: CGFloat = 14
         let sectionGap: CGFloat = 12
         let innerW = max(120, bounds.width - padX * 2)
@@ -711,8 +635,8 @@ open class AppleMusicAccountView: GlassPanel {
             height: min(finalNoticeH - 8, noticeTextH)
         )
 
-        // 6. Embedded Web Login Overlay (fills contentView cleanly inside glass bars)
-        webLoginContainer.frame = bounds.insetBy(dx: 4, dy: 4)
+        // 6. Embedded Web Login Overlay
+        webLoginContainer.frame = bounds.insetBy(dx: 8, dy: 4)
         let overlayW = webLoginContainer.bounds.width
         let overlayH = webLoginContainer.bounds.height
         let topBarH: CGFloat = 40
@@ -791,8 +715,6 @@ open class AppleMusicAccountView: GlassPanel {
             btn.frame = NSRect(x: x, y: 0, width: actualW, height: h)
         }
     }
-
-    // MARK: - Public State Updates
 
     public func updateState(
         webState: AppleMusicWebSessionState,
@@ -895,8 +817,6 @@ open class AppleMusicAccountView: GlassPanel {
         needsLayout = true
     }
 
-    // MARK: - Action Handlers
-
     @objc private func loginClicked() {
         AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击 [登录 Apple 官方账号] 按钮")
         onLoginClicked?()
@@ -926,5 +846,137 @@ open class AppleMusicAccountView: GlassPanel {
         AppLogger.shared.log(category: .userAction, level: .info, message: "用户取消网页登录流程")
         dismissWebLogin()
         onCancelWebLogin?()
+    }
+}
+
+// MARK: - AppleMusicAccountView
+
+/// Standalone Liquid Glass window view wrapping `AppleMusicAccountContentView`.
+@MainActor
+open class AppleMusicAccountView: GlassPanel {
+
+    public var onLoginClicked: (() -> Void)? {
+        get { bodyView.onLoginClicked }
+        set { bodyView.onLoginClicked = newValue }
+    }
+    public var onSignOutClicked: (() -> Void)? {
+        get { bodyView.onSignOutClicked }
+        set { bodyView.onSignOutClicked = newValue }
+    }
+    public var onSwitchAccountClicked: (() -> Void)? {
+        get { bodyView.onSwitchAccountClicked }
+        set { bodyView.onSwitchAccountClicked = newValue }
+    }
+    public var onReverifyClicked: (() -> Void)? {
+        get { bodyView.onReverifyClicked }
+        set { bodyView.onReverifyClicked = newValue }
+    }
+    public var onResetSessionClicked: (() -> Void)? {
+        get { bodyView.onResetSessionClicked }
+        set { bodyView.onResetSessionClicked = newValue }
+    }
+    public var onCloseClicked: (() -> Void)?
+    public var onCancelWebLogin: (() -> Void)? {
+        get { bodyView.onCancelWebLogin }
+        set { bodyView.onCancelWebLogin = newValue }
+    }
+
+    private let topBarTitleLabel = NSTextField(labelWithString: "Apple Music 账号与认证")
+    private let closeButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
+    public let bodyView = AppleMusicAccountContentView()
+
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupUI()
+    }
+
+    public required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupUI()
+    }
+
+    private func setupUI() {
+        alwaysShowGlassBars = true
+        hasMainGloss = false
+        cornerRadius = OriginalDesignTokens.BaseMetrics.glassCornerRadius
+
+        topBarTitleLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        topBarTitleLabel.textColor = OriginalDesignTokens.Colors.glassBarForeground
+        topBarTitleLabel.lineBreakMode = .byTruncatingTail
+        topBarTitleLabel.maximumNumberOfLines = 1
+        topBarTitleLabel.cell?.usesSingleLineMode = true
+        topBarTitleLabel.isBezeled = false
+        topBarTitleLabel.drawsBackground = false
+        topBarTitleLabel.isEditable = false
+        topBarTitleLabel.isSelectable = false
+        addSubview(topBarTitleLabel)
+
+        closeButton.enableDarkHalo = false
+        closeButton.toolTip = "关闭窗口"
+        closeButton.onClick = { [weak self] in self?.onCloseClicked?() }
+        addSubview(closeButton)
+
+        contentView.addSubview(bodyView)
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAccountAppearanceChange),
+            name: GlassInteractionCoordinator.modeDidChangeNotification,
+            object: nil
+        )
+        reloadGlassBarSymbols()
+    }
+
+    isolated deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleAccountAppearanceChange() {
+        reloadGlassBarSymbols()
+        needsLayout = true
+    }
+
+    private func reloadGlassBarSymbols() {
+        let s = GlassInteractionCoordinator.shared.uiScale
+        topBarTitleLabel.font = NSFont.systemFont(ofSize: 10.5 * s, weight: .medium)
+        closeButton.setSymbol(name: "xmark", pointSize: 8.5 * s, weight: .bold)
+    }
+
+    open override func layout() {
+        super.layout()
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        let wb = 13.0 * s
+        let barY = bounds.height - capH
+        let btnY = barY + (capH - wb) * 0.5
+
+        closeButton.frame = NSRect(x: bounds.width - 14.0 * s - wb, y: btnY, width: wb, height: wb)
+
+        let titleH = min(capH, ceil(topBarTitleLabel.intrinsicContentSize.height))
+        let titleX = 14.0 * s
+        topBarTitleLabel.frame = NSRect(
+            x: titleX,
+            y: barY + floor((capH - titleH) * 0.5),
+            width: max(40, closeButton.frame.minX - 10.0 * s - titleX),
+            height: titleH
+        )
+        bodyView.frame = contentView.bounds
+    }
+
+    public func updateState(
+        webState: AppleMusicWebSessionState,
+        apiState: AppleMusicAPIAuthorizationState,
+        account: MusicAccount?,
+        storefront: String?
+    ) {
+        bodyView.updateState(webState: webState, apiState: apiState, account: account, storefront: storefront)
+    }
+
+    public func presentWebLogin(with webView: WKWebView, warning: String? = nil) {
+        bodyView.presentWebLogin(with: webView, warning: warning)
+    }
+
+    public func dismissWebLogin() {
+        bodyView.dismissWebLogin()
     }
 }

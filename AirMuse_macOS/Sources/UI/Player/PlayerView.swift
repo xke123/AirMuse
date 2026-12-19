@@ -816,9 +816,16 @@ open class PlayerView: GlassSurface {
     public var onQuit: (() -> Void)?
     public var onSelectPlatform: ((ProviderID) -> Void)?
 
+    public private(set) var selectedPlatform: ProviderID = .appleMusic
+    public private(set) var implementedPlatforms: Set<ProviderID> = [.appleMusic]
+
     public var currentPlatform: Int = 0 {
         didSet {
-            updatePlatformHighlight()
+            let platforms = ProviderID.canonicalMusicPlatforms
+            if currentPlatform >= 0 && currentPlatform < platforms.count {
+                selectedPlatform = platforms[currentPlatform]
+            }
+            updatePlatformButtonStates()
         }
     }
 
@@ -869,9 +876,9 @@ open class PlayerView: GlassSurface {
     private let quitButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
 
     // Panel & Source buttons (Bottom Glass Bar)
-    private let appleMusicButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-    private let spotifyButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-    private let qqMusicButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
+    private let platformButtons: [(providerID: ProviderID, button: GlassButton)] = ProviderID.canonicalMusicPlatforms.map { pid in
+        (pid, GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar))
+    }
     private let libraryButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let lyricsButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private var currentFavoriteState: Bool?
@@ -1071,30 +1078,23 @@ open class PlayerView: GlassSurface {
         controlsContainer.addSubview(topMostButton)
         controlsContainer.addSubview(quitButton)
 
-        // Bottom glass bar buttons
-        appleMusicButton.enableDarkHalo = false
-        appleMusicButton.toolTip = "Apple Music"
-        appleMusicButton.onClick = { [weak self] in
-            self?.currentPlatform = 0
-            self?.onSelectPlatform?(.appleMusic)
+        // Bottom glass bar buttons (5 canonical platforms)
+        for entry in platformButtons {
+            let pid = entry.providerID
+            let btn = entry.button
+            btn.enableDarkHalo = false
+            btn.onClick = { [weak self] in
+                guard let self, self.implementedPlatforms.contains(pid) else { return }
+                self.selectedPlatform = pid
+                if let idx = ProviderID.canonicalMusicPlatforms.firstIndex(of: pid) {
+                    self.currentPlatform = idx
+                }
+                self.updatePlatformButtonStates()
+                self.onSelectPlatform?(pid)
+            }
+            controlsContainer.addSubview(btn)
         }
-        controlsContainer.addSubview(appleMusicButton)
-
-        spotifyButton.enableDarkHalo = false
-        spotifyButton.toolTip = "Spotify"
-        spotifyButton.onClick = { [weak self] in
-            self?.currentPlatform = 1
-            self?.onSelectPlatform?(.spotify)
-        }
-        controlsContainer.addSubview(spotifyButton)
-
-        qqMusicButton.enableDarkHalo = false
-        qqMusicButton.toolTip = "QQ 音乐"
-        qqMusicButton.onClick = { [weak self] in
-            self?.currentPlatform = 2
-            self?.onSelectPlatform?(.qqMusic)
-        }
-        controlsContainer.addSubview(qqMusicButton)
+        updatePlatformButtonStates()
 
         libraryButton.enableDarkHalo = false
         libraryButton.toolTip = "打开 / 隐藏资料库"
@@ -1330,20 +1330,42 @@ open class PlayerView: GlassSurface {
         topMostButton.setSymbol(name: isTopMost ? "pin.fill" : "pin", pointSize: 9.0 * s, weight: .semibold)
         quitButton.setSymbol(name: "xmark", pointSize: 8.5 * s, weight: .bold)
 
-        appleMusicButton.setSymbol(name: "apple.logo", pointSize: 10.0 * s, weight: .bold)
-        spotifyButton.setSymbol(name: "dot.radiowaves.left.and.right", pointSize: 9.0 * s, weight: .semibold)
-        qqMusicButton.setSymbol(name: "waveform", pointSize: 9.0 * s, weight: .semibold)
+        for entry in platformButtons {
+            let icon = PlatformLogoRenderer.makeGlassBarIcon(for: entry.providerID, pointSize: 10.0 * s)
+            entry.button.image = icon
+        }
 
         libraryButton.setSymbol(name: "books.vertical.fill", pointSize: 9.0 * s, weight: .semibold)
         lyricsButton.setSymbol(name: "text.quote", pointSize: 9.0 * s, weight: .bold)
 
-        updatePlatformHighlight()
+        updatePlatformButtonStates()
     }
 
-    private func updatePlatformHighlight() {
-        appleMusicButton.isHighlightedState = (currentPlatform == 0)
-        spotifyButton.isHighlightedState = (currentPlatform == 1)
-        qqMusicButton.isHighlightedState = (currentPlatform == 2)
+    public func updatePlatformStates(implemented: Set<ProviderID>, selected: ProviderID) {
+        self.implementedPlatforms = implemented
+        self.selectedPlatform = selected
+        if let idx = ProviderID.canonicalMusicPlatforms.firstIndex(of: selected) {
+            self.currentPlatform = idx
+        }
+        updatePlatformButtonStates()
+    }
+
+    public func platformButton(for providerID: ProviderID) -> GlassButton? {
+        platformButtons.first(where: { $0.providerID == providerID })?.button
+    }
+
+    private func updatePlatformButtonStates() {
+        for entry in platformButtons {
+            let pid = entry.providerID
+            let btn = entry.button
+            let isImpl = implementedPlatforms.contains(pid)
+            btn.isEnabled = isImpl
+            btn.dimWhenDisabled = true
+            btn.alphaValue = isImpl ? 1.0 : 0.30
+            btn.isHighlightedState = isImpl && (pid == selectedPlatform)
+            btn.toolTip = isImpl ? pid.displayName : "\(pid.displayName)（即将支持）"
+            btn.setAccessibilityLabel(isImpl ? pid.displayName : "\(pid.displayName)（即将支持）")
+        }
     }
 
     open override func updateTrackingAreas() {
@@ -1901,11 +1923,13 @@ open class PlayerView: GlassSurface {
         uiScaleButton.frame = NSRect(x: motionSpeedButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         launchIntroButton.frame = NSRect(x: uiScaleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
 
-        // 4. Bottom glass bar panel & source buttons
+        // 4. Bottom glass bar panel & source buttons (5 canonical platforms)
         let botBarBtnY = (capH - wbSize) * 0.5
-        appleMusicButton.frame = NSRect(x: 20.0 * s, y: botBarBtnY, width: wbSize, height: wbSize)
-        spotifyButton.frame = NSRect(x: appleMusicButton.frame.maxX + 6.0 * s, y: botBarBtnY, width: wbSize, height: wbSize)
-        qqMusicButton.frame = NSRect(x: spotifyButton.frame.maxX + 6.0 * s, y: botBarBtnY, width: wbSize, height: wbSize)
+        var curPlatformX = 20.0 * s
+        for entry in platformButtons {
+            entry.button.frame = NSRect(x: curPlatformX, y: botBarBtnY, width: wbSize, height: wbSize)
+            curPlatformX += wbSize + 6.0 * s
+        }
 
         lyricsButton.frame = NSRect(x: w - 16.0 * s - wbSize, y: botBarBtnY, width: wbSize, height: wbSize)
         libraryButton.frame = NSRect(x: lyricsButton.frame.minX - 6.0 * s - wbSize, y: botBarBtnY, width: wbSize, height: wbSize)
@@ -1926,7 +1950,7 @@ open class PlayerView: GlassSurface {
                 peakAlpha: 1.0
             )
             let leftBotPlume = bottomAuroraFogView.makePlume(
-                for: [appleMusicButton, spotifyButton, qqMusicButton],
+                for: platformButtons.map(\.button),
                 alignment: .left,
                 anchorSpread: 10.0 * s,
                 tailLength: 56.0 * s,
