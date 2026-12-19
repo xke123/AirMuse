@@ -172,4 +172,60 @@ struct SearchRedesignTests {
         #expect(f12x.fontDescriptor.symbolicTraits.contains(.bold) == false)
         #expect(f15x.fontDescriptor.symbolicTraits.contains(.bold) == false)
     }
+
+    @Test("YTM Search: LibraryTopBarView scope morphing tabs and sub-tag state")
+    func testTopBarSearchScopeTitlesAndSubTagState() {
+        let topBar = LibraryTopBarView(frame: NSRect(x: 0, y: 0, width: 520, height: 34))
+        topBar.setSearchScopeTitles(catalog: "YouTube Music", library: "媒体库")
+        #expect(topBar.currentSearchScopeTitles == ["YouTube Music", "媒体库"])
+
+        topBar.setSearchMode(true, animated: false)
+        topBar.setSearchSubTagState(hasSubTags: true, selectedSubTagTitle: "音乐人", isExpanded: false, animated: false)
+        topBar.layoutSubtreeIfNeeded()
+        #expect(topBar.searchSubTagHasItems == true)
+        #expect(topBar.searchSubTagSelectedTitle == "音乐人")
+        #expect(topBar.searchSubTagIsExpanded == false)
+        #expect(topBar.activeSearchScopeAnchorFrame.width > 0)
+
+        topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
+        #expect(topBar.searchSubTagHasItems == false)
+        #expect(topBar.searchSubTagSelectedTitle == nil)
+    }
+
+    @Test("Search Top Result: SearchTopResultSidebarView lays out hero card, action pills, and 3 related tracks")
+    func testSearchTopResultSidebarLayout() {
+        let scope: ResourceScope = .catalog(region: nil)
+        let hero = MediaCardModel(
+            identity: ResourceIdentity(providerID: .youtubeMusic, kind: .artist, opaqueID: "UC_jay", scope: scope),
+            title: "周杰倫",
+            subtitle: "音乐人 · 每月听众：1600万"
+        )
+        let actions = [
+            SearchTopResultAction(id: "a1", title: "随机播放", symbolName: "shuffle", playlistID: "PL1", isShuffle: true),
+            SearchTopResultAction(id: "a2", title: "合辑", symbolName: "dot.radiowaves.left.and.right", playlistID: "RD1")
+        ]
+        let related = (1...3).map { i in
+            MediaCardModel(
+                identity: ResourceIdentity(providerID: .youtubeMusic, kind: .song, opaqueID: "s_\(i)", scope: scope),
+                title: "歌曲 \(i)",
+                subtitle: "周杰倫 · 3:4\(i)"
+            )
+        }
+        let topResult = SearchTopResultModel(card: hero, actions: actions, relatedItems: related)
+
+        let view = SearchTopResultSidebarView(frame: NSRect(x: 0, y: 0, width: 156, height: 500))
+        view.configure(topResult: topResult)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.heroCardFrame.width > 0 && view.heroCardFrame.height > 0)
+        #expect(view.actionButtonFrames.count == 2)
+        for frame in view.actionButtonFrames {
+            #expect(frame.width > 0 && frame.height > 0)
+            #expect(frame.maxX <= 156.5)
+        }
+        #expect(view.relatedRowFrames.count == 3)
+        for frame in view.relatedRowFrames {
+            #expect(frame.width > 0 && frame.height > 0)
+        }
+    }
 }

@@ -20,6 +20,8 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public var onSearchQuery: ((String, Int) -> Void)?
     public var onSearchSubmit: ((String, Int) -> Void)?
     public var onSearchModeChanged: ((Bool) -> Void)?
+    public var onSearchSubTagExpandToggle: (() -> Void)?
+    public var onSearchSubTagClear: (() -> Void)?
     public var onArtistBack: (() -> Void)?
     public var onArtistPlayTop: (() -> Void)?
     public var onSubPageBack: (() -> Void)?
@@ -40,6 +42,21 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public var activeTabAnchorFrame: NSRect {
         tabControl.convert(tabControl.activeTabFrame, to: self)
     }
+
+    /// Frame of the active search scope tab pill in `LibraryTopBarView` coordinates.
+    public var activeSearchScopeAnchorFrame: NSRect {
+        scopeTabControl.convert(scopeTabControl.activeTabFrame, to: self)
+    }
+
+    /// Current scope tab titles shown to the right of the search field.
+    public var currentSearchScopeTitles: [String] {
+        scopeTabControl.titles
+    }
+
+    /// Current secondary tag state on the active search scope tab.
+    public var searchSubTagHasItems: Bool { scopeTabControl.hasSubTags }
+    public var searchSubTagSelectedTitle: String? { scopeTabControl.selectedSubTagTitle }
+    public var searchSubTagIsExpanded: Bool { scopeTabControl.isSubTagExpanded }
 
     // MARK: - Subviews: Navigation Mode
 
@@ -62,7 +79,9 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     private let searchIconView = NSImageView()
     private let searchBackButton = NSButton()
     private let searchField = NSSearchField()
-    private let scopeSegment = NSSegmentedControl()
+    private let scopeTabControl = MorphingTabSegmentView()
+    private var currentCatalogScopeTitle: String = "Apple Music"
+    private var currentLibraryScopeTitle: String = "资料库"
 
     /// Frame of the middle search-box capsule in `LibraryTopBarView` coordinates.
     public var searchBoxFrame: NSRect { fieldCapsuleGlass.frame }
@@ -215,16 +234,23 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         fieldWrapperView.addSubview(searchField)
         fieldCapsuleGlass.contentView = fieldWrapperView
 
-        // 3. Right Capsule: Scope Segment [Apple Music | 资料库] (standalone native capsule, no double glass layer)
-        scopeSegment.segmentCount = 2
-        scopeSegment.setLabel("Apple Music", forSegment: 0)
-        scopeSegment.setLabel("资料库", forSegment: 1)
-        scopeSegment.selectedSegment = 0
-        scopeSegment.segmentStyle = .capsule
-        scopeSegment.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        scopeSegment.target = self
-        scopeSegment.action = #selector(scopeChanged(_:))
-        searchContainer.addSubview(scopeSegment)
+        // 3. Right Capsule: Morphing Scope Tab Control [Apple Music | 资料库] / [YouTube Music | 媒体库]
+        scopeTabControl.setTabs([currentCatalogScopeTitle, currentLibraryScopeTitle], selectedIndex: 0)
+        scopeTabControl.onSelectTab = { [weak self] index in
+            guard let self else { return }
+            self.currentScope = index
+            self.scopeTabControl.selectTab(index, animated: true)
+            self.needsLayout = true
+            self.layoutSubtreeIfNeeded()
+            self.triggerSearch()
+        }
+        scopeTabControl.onToggleSubTagExpand = { [weak self] in
+            self?.onSearchSubTagExpandToggle?()
+        }
+        scopeTabControl.onClearSubTag = { [weak self] in
+            self?.onSearchSubTagClear?()
+        }
+        searchContainer.addSubview(scopeTabControl)
     }
 
     // MARK: - Setup Artist Mode
@@ -348,7 +374,8 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         // Search Mode Layout: 3 capsules (Back | SearchField | Scope)
         let gap: CGFloat = 6
         let backW: CGFloat = h
-        let scopeW: CGFloat = 148
+        let maxScopeW = min(280.0, max(148.0, w * 0.56))
+        let scopeW = scopeTabControl.preferredWidth(maxWidth: maxScopeW)
         let fieldCapW = max(60, w - backW - scopeW - gap * 2)
 
         searchGlassContainer.frame = NSRect(x: 0, y: 0, width: backW + gap + fieldCapW, height: h)
@@ -362,8 +389,8 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         searchIconView.frame = NSRect(x: 11, y: (h - 14) / 2, width: 14, height: 14)
         searchField.frame = NSRect(x: 28, y: (h - 20) / 2, width: max(30, fieldCapW - 36), height: 20)
 
-        let scopeH: CGFloat = 26
-        scopeSegment.frame = NSRect(x: backW + gap + fieldCapW + gap, y: (h - scopeH) / 2, width: scopeW, height: scopeH)
+        let scopeH: CGFloat = 27
+        scopeTabControl.frame = NSRect(x: backW + gap + fieldCapW + gap, y: (h - scopeH) * 0.5, width: scopeW, height: scopeH)
 
         // Artist Mode Layout: 3 Liquid Glass capsules (Back | ArtistName | PlayTop)
         artistContainer.frame = bounds
@@ -502,12 +529,14 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
 
         if active {
             currentScope = 0
-            scopeSegment.selectedSegment = 0
+            scopeTabControl.selectTab(0, animated: false)
+            setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
             searchContainer.isHidden = false
             focusSearchField()
         } else {
             debounceTask?.cancel()
             searchField.stringValue = ""
+            setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
         }
 
         if !animated || MotionCoordinator.shared.isReduceMotionEnabled {
@@ -555,15 +584,39 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         win.makeFirstResponder(searchField)
     }
 
-    public func setCatalogScopeTitle(_ title: String) {
-        scopeSegment.setLabel(title, forSegment: 0)
+    public func setSearchScopeTitles(catalog: String, library: String) {
+        currentCatalogScopeTitle = catalog
+        currentLibraryScopeTitle = library
+        scopeTabControl.setTabs([catalog, library], selectedIndex: currentScope)
         needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    public func setCatalogScopeTitle(_ title: String) {
+        setSearchScopeTitles(catalog: title, library: currentLibraryScopeTitle)
+    }
+
+    public func setSearchSubTagState(
+        hasSubTags: Bool,
+        selectedSubTagTitle: String?,
+        isExpanded: Bool,
+        animated: Bool = true
+    ) {
+        scopeTabControl.setSubTagState(
+            hasSubTags: hasSubTags,
+            selectedTitle: selectedSubTagTitle,
+            isExpanded: isExpanded,
+            animated: animated
+        )
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     public func setSearchScope(_ scopeIndex: Int) {
         let clamped = (scopeIndex == 1) ? 1 : 0
         currentScope = clamped
-        scopeSegment.selectedSegment = clamped
+        scopeTabControl.selectTab(clamped, animated: false)
+        needsLayout = true
     }
 
     public func setSearchQuery(_ query: String, submit: Bool = true) {
@@ -637,11 +690,6 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
 
     @objc private func closeClicked() {
         onClose?()
-    }
-
-    @objc private func scopeChanged(_ sender: NSSegmentedControl) {
-        currentScope = sender.selectedSegment
-        triggerSearch()
     }
 
     @objc private func searchQueryChanged(_ sender: NSSearchField) {

@@ -66,6 +66,7 @@ open class LibraryWindowController: NSWindowController {
     private let subTagExpandView = BrowseSubTagExpandView()
     private let chartCountryExpandView = ChartCountryExpandView()
     private let artistSidebarHeader = ArtistSidebarHeaderView()
+    private let searchTopResultSidebar = SearchTopResultSidebarView()
     private let unauthenticatedGuideView = LibraryUnauthenticatedGuideView()
     private lazy var queueDockView = LiquidFusionQueueDockView(coordinator: coordinator)
 
@@ -129,10 +130,16 @@ open class LibraryWindowController: NSWindowController {
     private var activeFilterRouteByTab: [Int: BrowseRoute] = [:]
     private var filterMenuByTab: [Int: BrowseFilterMenuModel] = [:]
     private var loadedSearchBrowseSections: [BrowseSectionModel] = []
-    private var searchSections: [SearchSection] = []
+    private var searchSections: [BrowseSectionModel] = []
     private var activeSearchSectionIndex: Int = 0
     private var isSearchResultsActive: Bool = false
     private var isLoadingNextSearchPage: Bool = false
+    private var searchChips: [BrowseChipModel] = []
+    private var selectedSearchChip: BrowseChipModel?
+    private var searchTopResult: SearchTopResultModel?
+    private var topResultQuery: String?
+    private var isSearchSidebarShowingChips: Bool = false
+    private var currentLibraryScopeTitle: String = "资料库"
     private var artistStack: [MusicArtistDetail] = []
     private var activeArtistSectionIndex: Int = 0
     private var savedArtistOrigin: ArtistOriginSnapshot?
@@ -306,6 +313,8 @@ open class LibraryWindowController: NSWindowController {
         container.addSubview(sidebar)
         artistSidebarHeader.isHidden = true
         container.addSubview(artistSidebarHeader)
+        searchTopResultSidebar.isHidden = true
+        container.addSubview(searchTopResultSidebar)
         container.addSubview(contentView)
         // topBar floats above contentView so scrolled cards pass underneath its Liquid Glass pill
         container.addSubview(topBar)
@@ -393,21 +402,31 @@ open class LibraryWindowController: NSWindowController {
         if (topBar.isSearchMode && !isSearchResultsActive) && !topBar.isArtistMode {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
+            searchTopResultSidebar.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isSubPageMode && activeSubPageSections.count <= 1 {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
+            searchTopResultSidebar.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isArtistMode {
             let headerH = artistSidebarHeader.preferredHeight(forWidth: sidebarW)
             let headerGap: CGFloat = 6
+            searchTopResultSidebar.isHidden = true
             artistSidebarHeader.isHidden = false
             artistSidebarHeader.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: headerH)
             sidebar.isHidden = false
             sidebar.frame = NSRect(x: padding, y: sidebarY + headerH + headerGap, width: sidebarW, height: max(40, sidebarH - headerH - headerGap))
             contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
+        } else if topBar.isSearchMode && isSearchResultsActive && searchTopResult != nil {
+            artistSidebarHeader.isHidden = true
+            sidebar.isHidden = true
+            searchTopResultSidebar.isHidden = false
+            searchTopResultSidebar.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: sidebarH)
+            contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
         } else {
             artistSidebarHeader.isHidden = true
+            searchTopResultSidebar.isHidden = true
             sidebar.isHidden = false
             sidebar.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: sidebarH)
             contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
@@ -433,6 +452,7 @@ open class LibraryWindowController: NSWindowController {
             topBar.isHidden = true
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
+            searchTopResultSidebar.isHidden = true
             contentView.isHidden = true
             searchHistoryExpand.isHidden = true
             subTagExpandView.setExpanded(false, anchorRect: .zero, animated: false)
@@ -597,7 +617,11 @@ open class LibraryWindowController: NSWindowController {
         if topBar.isSubPageMode {
             exitAllBrowseSubPages()
         }
-        topBar.setCatalogScopeTitle(providerID.displayName)
+        currentLibraryScopeTitle = Self.libraryScopeTitle(for: defaultBrowseTabs(for: providerID))
+        topBar.setSearchScopeTitles(
+            catalog: providerID.displayName,
+            library: currentLibraryScopeTitle
+        )
         activeTabIndex = 0
         activeCategoryIndex = 0
         loadedEditorialSections.removeAll()
@@ -614,6 +638,8 @@ open class LibraryWindowController: NSWindowController {
             if let registry = self.registry {
                 await registry.setBrowsingProvider(providerID)
                 let tabs = await self.browseTabs(for: providerID)
+                self.currentLibraryScopeTitle = Self.libraryScopeTitle(for: tabs)
+                self.topBar.setSearchScopeTitles(catalog: providerID.displayName, library: self.currentLibraryScopeTitle)
                 self.topBar.setTabTitles(tabs.map(\.title), selectedIndex: 0)
                 if let adapter = try? await registry.activate(providerID: providerID) {
                     self.stateStore.configure(provider: adapter.mutationProvider)
@@ -646,6 +672,10 @@ open class LibraryWindowController: NSWindowController {
                 self.updateUnauthenticatedGuideVisibility()
             }
         }
+    }
+
+    private static func libraryScopeTitle(for tabs: [BrowseTabDescriptor]) -> String {
+        tabs.first(where: { $0.id == "library" })?.title ?? "资料库"
     }
 
     private func defaultBrowseTabs(for providerID: ProviderID) -> [BrowseTabDescriptor] {
@@ -778,6 +808,14 @@ open class LibraryWindowController: NSWindowController {
             self?.clearSelectedSubTag()
         }
 
+        topBar.onSearchSubTagExpandToggle = { [weak self] in
+            self?.toggleSearchSubTagExpand()
+        }
+
+        topBar.onSearchSubTagClear = { [weak self] in
+            self?.clearSelectedSearchSubTag()
+        }
+
         topBar.onSubPageBack = { [weak self] in
             self?.popBrowseSubPage()
         }
@@ -789,21 +827,36 @@ open class LibraryWindowController: NSWindowController {
 
         subTagExpandView.excludedWindowRectProvider = { [weak self] in
             guard let self, self.topBar.window != nil else { return nil }
-            let local = self.topBar.activeTabAnchorFrame
+            let local = self.topBar.isSearchMode ? self.topBar.activeSearchScopeAnchorFrame : self.topBar.activeTabAnchorFrame
             guard local.width > 0 else { return nil }
             return self.topBar.convert(local, to: nil)
         }
 
         subTagExpandView.onSelectChip = { [weak self] chip in
-            self?.selectSubTagChip(chip)
+            guard let self else { return }
+            if self.topBar.isSearchMode {
+                self.selectSearchSubTagChip(chip)
+            } else {
+                self.selectSubTagChip(chip)
+            }
         }
 
         subTagExpandView.onSelectAll = { [weak self] in
-            self?.clearSelectedSubTag()
+            guard let self else { return }
+            if self.topBar.isSearchMode {
+                self.clearSelectedSearchSubTag()
+            } else {
+                self.clearSelectedSubTag()
+            }
         }
 
         subTagExpandView.onDismissed = { [weak self] in
-            self?.syncTopBarSubTagState(animated: true)
+            guard let self else { return }
+            if self.topBar.isSearchMode {
+                self.syncSearchTopBarSubTagState(animated: true)
+            } else {
+                self.syncTopBarSubTagState(animated: true)
+            }
         }
 
         topBar.onRefresh = { [weak self] in
@@ -919,6 +972,29 @@ open class LibraryWindowController: NSWindowController {
             self?.layoutViews()
         }
 
+        searchTopResultSidebar.onHeroClicked = { [weak self] card in
+            guard let self else { return }
+            self.handleItemClicked(self.mediaCardItem(from: card))
+        }
+
+        searchTopResultSidebar.onRelatedItemClicked = { [weak self] card, _ in
+            guard let self else { return }
+            if let track = card.track {
+                let playable = (self.searchTopResult?.relatedItems ?? []).compactMap(\.track)
+                if let idx = playable.firstIndex(where: { $0.id == track.id }) {
+                    self.playDetailTracks(playable, startIndex: idx)
+                    return
+                }
+                self.playDetailTracks([track], startIndex: 0)
+                return
+            }
+            self.handleItemClicked(self.mediaCardItem(from: card))
+        }
+
+        searchTopResultSidebar.onActionClicked = { [weak self] action in
+            self?.handleTopResultAction(action)
+        }
+
         topBar.onToggleLog = { [weak self] in
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户打开运行诊断日志视窗")
             self?.onToggleLog?()
@@ -943,7 +1019,15 @@ open class LibraryWindowController: NSWindowController {
             } else if self.topBar.isSubPageMode {
                 self.selectSubPageSection(at: categoryIndex)
             } else if self.topBar.isSearchMode && self.isSearchResultsActive {
-                self.selectSearchSection(at: categoryIndex)
+                if self.isSearchSidebarShowingChips {
+                    if categoryIndex == 0 {
+                        self.clearSelectedSearchSubTag()
+                    } else if self.searchChips.indices.contains(categoryIndex - 1) {
+                        self.selectSearchSubTagChip(self.searchChips[categoryIndex - 1])
+                    }
+                } else {
+                    self.selectSearchSection(at: categoryIndex)
+                }
             } else {
                 AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换左侧专区: 索引 \(categoryIndex)")
                 self.handleCategorySelected(categoryIndex)
@@ -1929,6 +2013,15 @@ open class LibraryWindowController: NSWindowController {
         isSearchResultsActive = false
         searchSections = []
         activeSearchSectionIndex = 0
+        searchChips = []
+        selectedSearchChip = nil
+        searchTopResult = nil
+        topResultQuery = nil
+        isSearchSidebarShowingChips = false
+        searchTopResultSidebar.configure(topResult: nil)
+        searchTopResultSidebar.isHidden = true
+        collapseSubTagExpand(animated: false)
+        topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
         searchHistoryExpand.setExpanded(false)
         contentView.setColumnCountOverride(nil)
         layoutViews()
@@ -1941,6 +2034,15 @@ open class LibraryWindowController: NSWindowController {
         isSearchResultsActive = false
         searchSections = []
         activeSearchSectionIndex = 0
+        searchChips = []
+        selectedSearchChip = nil
+        searchTopResult = nil
+        topResultQuery = nil
+        isSearchSidebarShowingChips = false
+        searchTopResultSidebar.configure(topResult: nil)
+        searchTopResultSidebar.isHidden = true
+        collapseSubTagExpand(animated: false)
+        topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
 
         searchHistoryExpand.updateQueries(searchHistoryStore.items)
         contentView.setColumnCountOverride(3)
@@ -1948,6 +2050,91 @@ open class LibraryWindowController: NSWindowController {
         searchHistoryExpand.setExpanded(!searchHistoryStore.items.isEmpty)
 
         loadSearchBrowseCategories()
+    }
+
+    private func syncSearchTopBarSubTagState(animated: Bool) {
+        topBar.setSearchSubTagState(
+            hasSubTags: !searchChips.isEmpty,
+            selectedSubTagTitle: selectedSearchChip?.title,
+            isExpanded: subTagExpandView.isExpanded,
+            animated: animated
+        )
+    }
+
+    private func toggleSearchSubTagExpand() {
+        guard topBar.isSearchMode, !topBar.isArtistMode, !topBar.isSubPageMode else { return }
+        guard !searchChips.isEmpty else { return }
+        if subTagExpandView.isExpanded {
+            collapseSubTagExpand(animated: true)
+        } else {
+            chartCountryExpandView.setExpanded(false, animated: true)
+            let scopeTitle = topBar.currentSearchScope == 1
+                ? currentLibraryScopeTitle
+                : currentBrowsingProviderID.displayName
+            subTagExpandView.configure(
+                tabTitle: scopeTitle,
+                chips: searchChips,
+                selectedChipID: selectedSearchChip?.id
+            )
+            let anchor = topBar.convert(topBar.activeSearchScopeAnchorFrame, to: panel.contentView)
+            subTagExpandView.setExpanded(true, anchorRect: anchor, topY: topBar.frame.maxY + 6, animated: true)
+            syncSearchTopBarSubTagState(animated: true)
+        }
+    }
+
+    private func selectSearchSubTagChip(_ chip: BrowseChipModel) {
+        selectedSearchChip = chip
+        collapseSubTagExpand(animated: true)
+        syncSearchTopBarSubTagState(animated: true)
+        let query = topBar.currentSearchText
+        AppLogger.shared.log(category: .userAction, level: .info, message: "用户选择搜索二级标签: [\(chip.title)]")
+        performSearch(query: query, scope: topBar.currentSearchScope, chipRoute: chip.route)
+    }
+
+    private func clearSelectedSearchSubTag() {
+        let hadSelection = selectedSearchChip != nil
+        selectedSearchChip = nil
+        collapseSubTagExpand(animated: true)
+        syncSearchTopBarSubTagState(animated: true)
+        guard hadSelection else { return }
+        let query = topBar.currentSearchText
+        AppLogger.shared.log(category: .userAction, level: .info, message: "用户清除搜索二级标签筛选")
+        performSearch(query: query, scope: topBar.currentSearchScope, chipRoute: nil)
+    }
+
+    private func handleTopResultAction(_ action: SearchTopResultAction) {
+        let topTitle = searchTopResult?.card.title ?? ""
+        let topProviderID = searchTopResult?.card.identity.providerID ?? currentBrowsingProviderID
+        let topScope = searchTopResult?.card.identity.scope ?? .catalog(region: nil)
+        if let playlistID = action.playlistID, !playlistID.isEmpty, let searchService {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let identity = ResourceIdentity(providerID: topProviderID, kind: .playlist, opaqueID: playlistID, scope: topScope)
+                if let page = try? await searchService.fetchCollectionTracks(identity: identity, cursor: nil), !page.tracks.isEmpty {
+                    let tracks = action.isShuffle ? page.tracks.shuffled() : page.tracks
+                    self.playDetailTracks(tracks, startIndex: 0)
+                    self.queueDockView.playQueueAdditionAnimation(kind: .playlist, message: "正在播放「\(topTitle)」\(action.title)")
+                    return
+                }
+                let fallbackTracks = (self.searchTopResult?.relatedItems ?? []).compactMap(\.track)
+                if !fallbackTracks.isEmpty {
+                    let tracks = action.isShuffle ? fallbackTracks.shuffled() : fallbackTracks
+                    self.playDetailTracks(tracks, startIndex: 0)
+                    self.queueDockView.playQueueAdditionAnimation(kind: .playlist, message: "正在播放「\(topTitle)」\(action.title)")
+                }
+            }
+            return
+        }
+        if let browseID = action.browseID, !browseID.isEmpty {
+            openArtistPage(artistID: browseID, isLibrary: topScope.isLibrary, initialName: topTitle, artworkURL: searchTopResult?.card.artworkURL)
+            return
+        }
+        let fallbackTracks = (searchTopResult?.relatedItems ?? []).compactMap(\.track)
+        if !fallbackTracks.isEmpty {
+            let tracks = action.isShuffle ? fallbackTracks.shuffled() : fallbackTracks
+            playDetailTracks(tracks, startIndex: 0)
+            queueDockView.playQueueAdditionAnimation(kind: .playlist, message: "正在播放「\(topTitle)」\(action.title)")
+        }
     }
 
     private func loadSearchBrowseCategories() {
@@ -2005,7 +2192,7 @@ open class LibraryWindowController: NSWindowController {
         }
     }
 
-    private func performSearch(query: String, scope: Int) {
+    private func performSearch(query: String, scope: Int, chipRoute: BrowseRoute? = nil) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         searchTask?.cancel()
         searchPageTask?.cancel()
@@ -2023,44 +2210,44 @@ open class LibraryWindowController: NSWindowController {
             return
         }
 
+        if chipRoute == nil {
+            selectedSearchChip = nil
+            collapseSubTagExpand(animated: false)
+            if scope == 1 || topResultQuery != trimmed {
+                searchTopResult = nil
+                topResultQuery = nil
+            }
+        }
+
         searchHistoryExpand.setExpanded(false)
         isSearchResultsActive = true
         contentView.setColumnCountOverride(nil)
         layoutViews()
 
-        let scopeName = scope == 1 ? "资料库" : currentBrowsingProviderID.displayName
+        let scopeName = scope == 1
+            ? currentLibraryScopeTitle
+            : currentBrowsingProviderID.displayName
         contentView.setTitle("搜索: \"\(trimmed)\" (\(scopeName))")
         contentView.setLoading(true)
 
         searchTask = Task { [weak self] in
             guard let self else { return }
-            var sections: [SearchSection] = []
+            var sections: [BrowseSectionModel] = []
+            var loadedPage: BrowsePageModel?
             var searchError: Error?
 
             if let browseService = self.browseService, let registry = self.registry {
                 do {
                     let pid = await registry.browsingProviderID ?? .appleMusic
                     let resScope: ResourceScope = scope == 1 ? .library(accountID: "", region: nil) : .catalog(region: nil)
-                    let route = BrowseRoute(providerID: pid, scope: resScope, kind: .search(query: trimmed, scope: scope == 1 ? "library" : "catalog"))
+                    let route = chipRoute ?? BrowseRoute(
+                        providerID: pid,
+                        scope: resScope,
+                        kind: .search(query: trimmed, scope: scope == 1 ? "library" : "catalog", params: nil)
+                    )
                     let (_, page) = try await browseService.fetchBrowsePage(route: route)
-                    sections = page.sections.map { sec in
-                        let searchItems: [MusicSearchItem] = sec.items.compactMap { card in
-                            if let t = card.track { return .track(t) }
-                            switch card.identity.kind {
-                            case .album:
-                                return .album(MusicAlbum(id: card.identity.opaqueID, title: card.title, artistName: card.subtitle, artworkURL: card.artworkURL))
-                            case .artist:
-                                return .artist(MusicArtist(id: card.identity.opaqueID, name: card.title, artworkURL: card.artworkURL))
-                            case .playlist:
-                                return .playlist(MusicPlaylist(id: card.identity.opaqueID, name: card.title, description: "", artworkURL: card.artworkURL, providerID: card.identity.providerID.rawValue, providerPlaylistID: card.identity.opaqueID))
-                            case .station:
-                                return .station(MusicStation(id: card.identity.opaqueID, name: card.title, description: card.subtitle, artworkURL: card.artworkURL, providerID: card.identity.providerID.rawValue, providerStationID: card.identity.opaqueID))
-                            default:
-                                return nil
-                            }
-                        }
-                        return SearchSection(id: sec.id, kind: .unknown, title: sec.title, items: searchItems, nextURL: sec.nextCursor?.opaqueToken)
-                    }
+                    loadedPage = page
+                    sections = page.sections
                 } catch is CancellationError {
                     return
                 } catch {
@@ -2074,22 +2261,99 @@ open class LibraryWindowController: NSWindowController {
             self.contentView.setLoading(false)
             if let searchError {
                 self.searchSections = []
+                self.isSearchSidebarShowingChips = false
+                self.searchTopResult = nil
+                self.topResultQuery = nil
+                self.searchTopResultSidebar.configure(topResult: nil)
                 self.sidebar.setCategories([], selectedIndex: 0)
                 self.contentView.setTitle("搜索失败: \(searchError.localizedDescription)")
                 self.contentView.displayItems([], animated: true)
-            } else if sections.isEmpty {
+                self.layoutViews()
+                return
+            }
+
+            if let page = loadedPage {
+                if !page.chips.isEmpty {
+                    self.searchChips = page.chips
+                } else if chipRoute == nil && (scope == 1 || page.topResult == nil) {
+                    self.searchChips = []
+                }
+                self.syncSearchTopBarSubTagState(animated: !self.searchChips.isEmpty)
+
+                if let tr = page.topResult {
+                    self.searchTopResult = tr
+                    self.topResultQuery = trimmed
+                } else if chipRoute != nil && scope == 0 && self.topResultQuery == trimmed {
+                    // Preserve pinned top-result hero card while switching secondary filter chips
+                } else {
+                    self.searchTopResult = nil
+                    self.topResultQuery = nil
+                }
+            } else {
+                self.searchChips = []
+                self.selectedSearchChip = nil
+                self.searchTopResult = nil
+                self.topResultQuery = nil
+                self.isSearchSidebarShowingChips = false
+                self.syncSearchTopBarSubTagState(animated: false)
+            }
+
+            if sections.isEmpty && self.searchTopResult == nil {
                 self.searchSections = []
-                self.sidebar.setCategories([], selectedIndex: 0)
+                self.searchTopResultSidebar.configure(topResult: nil)
+                if !self.searchChips.isEmpty {
+                    self.isSearchSidebarShowingChips = true
+                    let chipCats = [SidebarCategory(id: "all", title: "全部")] + self.searchChips.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    let selIdx = self.selectedSearchChip.flatMap { sel in self.searchChips.firstIndex(where: { $0.id == sel.id }).map { $0 + 1 } } ?? 0
+                    self.sidebar.setCategories(chipCats, selectedIndex: selIdx)
+                } else {
+                    self.isSearchSidebarShowingChips = false
+                    self.sidebar.setCategories([], selectedIndex: 0)
+                }
                 self.contentView.setTitle("未找到 \"\(trimmed)\" 的相关结果")
                 self.contentView.displayItems([], animated: true)
+                self.layoutViews()
+                return
+            }
+
+            self.searchHistoryStore.add(trimmed)
+            self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
+
+            if let topResult = self.searchTopResult {
+                self.isSearchSidebarShowingChips = false
+                self.searchTopResultSidebar.configure(topResult: topResult)
+                let combinedItems = sections.flatMap(\.items)
+                let continuationSec = sections.first(where: { $0.nextCursor != nil })
+                let sectionTitle = self.selectedSearchChip?.title ?? "搜索结果"
+                let displayItems = combinedItems.isEmpty ? topResult.relatedItems : combinedItems
+                self.searchSections = [
+                    BrowseSectionModel(
+                        id: continuationSec?.id ?? "search:\(trimmed)",
+                        title: sectionTitle,
+                        items: displayItems,
+                        nextCursor: continuationSec?.nextCursor
+                    )
+                ]
+                self.layoutViews()
+                self.selectSearchSection(at: 0, animated: true)
             } else {
-                self.searchHistoryStore.add(trimmed)
-                self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
+                self.searchTopResultSidebar.configure(topResult: nil)
                 self.searchSections = sections
-                let sidebarCats = sections.map { sec in
-                    SidebarCategory(id: sec.id, title: sec.title)
+                if sections.count >= 2 {
+                    self.isSearchSidebarShowingChips = false
+                    let sidebarCats = sections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    self.sidebar.setCategories(sidebarCats, selectedIndex: 0)
+                } else if !self.searchChips.isEmpty {
+                    self.isSearchSidebarShowingChips = true
+                    let chipCats = [SidebarCategory(id: "all", title: "全部")] + self.searchChips.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    let selIdx = self.selectedSearchChip.flatMap { sel in self.searchChips.firstIndex(where: { $0.id == sel.id }).map { $0 + 1 } } ?? 0
+                    self.sidebar.setCategories(chipCats, selectedIndex: selIdx)
+                } else {
+                    self.isSearchSidebarShowingChips = false
+                    let sidebarCats = sections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    self.sidebar.setCategories(sidebarCats, selectedIndex: 0)
                 }
-                self.sidebar.setCategories(sidebarCats, selectedIndex: 0)
+                self.layoutViews()
                 self.selectSearchSection(at: 0, animated: true)
             }
         }
@@ -2101,6 +2365,9 @@ open class LibraryWindowController: NSWindowController {
         isLoadingNextSearchPage = false
         activeSearchSectionIndex = index
         let sec = searchSections[index]
+        contentView.setSectionAction(title: nil)
+        contentView.setFooterAction(title: nil)
+        contentView.setFilterMenu(title: nil)
         contentView.setTitle(sec.title)
         contentView.displayItems(sec.items.map { mediaCardItem(from: $0) }, animated: animated)
     }
@@ -2111,13 +2378,12 @@ open class LibraryWindowController: NSWindowController {
               !isLoadingNextSearchPage,
               activeSearchSectionIndex >= 0,
               activeSearchSectionIndex < searchSections.count,
-              let nextToken = searchSections[activeSearchSectionIndex].nextURL,
-              let browseService, let registry else { return }
+              let cursor = searchSections[activeSearchSectionIndex].nextCursor,
+              let browseService else { return }
 
         isLoadingNextSearchPage = true
         let expectedGen = searchGeneration
         let expectedSecIdx = activeSearchSectionIndex
-        let isLib = topBar.currentSearchScope == 1
 
         searchPageTask = Task { [weak self] in
             guard let self else { return }
@@ -2126,13 +2392,6 @@ open class LibraryWindowController: NSWindowController {
                     self?.isLoadingNextSearchPage = false
                 }
             }
-            let pid = await registry.browsingProviderID ?? .appleMusic
-            let cursor = PageCursor(
-                opaqueToken: nextToken,
-                providerID: pid,
-                scope: isLib ? .library(accountID: "", region: nil) : .catalog(region: nil),
-                routeFingerprint: "search"
-            )
             guard let secPage = try? await browseService.fetchSectionPage(cursor: cursor) else {
                 return
             }
@@ -2141,33 +2400,22 @@ open class LibraryWindowController: NSWindowController {
                   self.activeSearchSectionIndex == expectedSecIdx,
                   expectedSecIdx < self.searchSections.count else { return }
 
+            let existing = self.searchSections[expectedSecIdx]
+            self.searchSections[expectedSecIdx] = BrowseSectionModel(
+                id: existing.id,
+                title: existing.title,
+                items: existing.items + secPage.items,
+                nextCursor: secPage.nextCursor,
+                action: existing.action
+            )
             let appendedCards = secPage.items.map { self.mediaCardItem(from: $0) }
-            self.searchSections[expectedSecIdx].nextURL = secPage.nextCursor?.opaqueToken
             self.contentView.appendItems(appendedCards)
         }
     }
 
-    private func fallbackSections(from result: MusicSearchResult) -> [SearchSection] {
-        var out: [SearchSection] = []
-        if !result.tracks.isEmpty {
-            out.append(SearchSection(id: "songs", kind: .songs, items: result.tracks.map { .track($0) }))
-        }
-        if !result.albums.isEmpty {
-            out.append(SearchSection(id: "albums", kind: .albums, items: result.albums.map { .album($0) }))
-        }
-        if !result.artists.isEmpty {
-            out.append(SearchSection(id: "artists", kind: .artists, items: result.artists.map { .artist($0) }))
-        }
-        if !result.playlists.isEmpty {
-            out.append(SearchSection(id: "playlists", kind: .playlists, items: result.playlists.map { .playlist($0) }))
-        }
-        if !result.stations.isEmpty {
-            out.append(SearchSection(id: "stations", kind: .stations, items: result.stations.map { .station($0) }))
-        }
-        return out
-    }
-
     private func mediaCardItem(from item: MusicSearchItem) -> MediaCardItem {
+        let isLib = topBar.currentSearchScope == 1
+        let scope: ResourceScope = isLib ? .library(accountID: "", region: nil) : .catalog(region: nil)
         switch item {
         case .track(let tr):
             return MediaCardItem(
@@ -2177,16 +2425,28 @@ open class LibraryWindowController: NSWindowController {
                 type: .song,
                 artworkURL: tr.artworkURL,
                 duration: formatDuration(tr.durationSeconds),
-                track: tr
+                track: tr,
+                isLibrary: isLib,
+                providerID: tr.providerID,
+                scope: scope
             )
         case .album(let al):
+            let sub: String
+            if al.trackCount > 0 {
+                sub = "\(al.artistName) · \(al.trackCount) 首"
+            } else {
+                sub = al.artistName.isEmpty ? "专辑" : al.artistName
+            }
             return MediaCardItem(
                 id: al.id,
                 title: al.title,
-                subtitle: "\(al.artistName) · \(al.trackCount) 首",
+                subtitle: sub,
                 type: .album,
                 artworkURL: al.artworkURL,
-                albumID: al.id
+                albumID: al.id,
+                isLibrary: isLib,
+                providerID: al.providerID,
+                scope: scope
             )
         case .artist(let ar):
             return MediaCardItem(
@@ -2194,7 +2454,10 @@ open class LibraryWindowController: NSWindowController {
                 title: ar.name,
                 subtitle: "艺人",
                 type: .artist,
-                artworkURL: ar.artworkURL
+                artworkURL: ar.artworkURL,
+                isLibrary: isLib,
+                providerID: ar.providerID,
+                scope: scope
             )
         case .playlist(let pl):
             return MediaCardItem(
@@ -2203,7 +2466,10 @@ open class LibraryWindowController: NSWindowController {
                 subtitle: pl.ownerName ?? "播放列表",
                 type: .playlist,
                 artworkURL: pl.artworkURL,
-                playlistID: pl.id
+                playlistID: pl.id,
+                isLibrary: isLib,
+                providerID: pl.providerID,
+                scope: scope
             )
         case .station(let st):
             return MediaCardItem(
@@ -2211,7 +2477,10 @@ open class LibraryWindowController: NSWindowController {
                 title: st.name,
                 subtitle: st.description.isEmpty ? "广播单集" : st.description,
                 type: .radio,
-                artworkURL: st.artworkURL
+                artworkURL: st.artworkURL,
+                isLibrary: isLib,
+                providerID: st.providerID,
+                scope: scope
             )
         case .musicVideo(let mv):
             return MediaCardItem(
@@ -2221,7 +2490,10 @@ open class LibraryWindowController: NSWindowController {
                 type: .song,
                 artworkURL: mv.artworkURL,
                 duration: formatDuration(mv.durationSeconds),
-                track: mv
+                track: mv,
+                isLibrary: isLib,
+                providerID: mv.providerID,
+                scope: scope
             )
         case .curator(let id, let name, let subtitle, let artworkURL):
             return MediaCardItem(
@@ -2230,7 +2502,10 @@ open class LibraryWindowController: NSWindowController {
                 subtitle: subtitle ?? "类别",
                 type: .chart,
                 artworkURL: artworkURL,
-                browseCategoryID: id
+                browseCategoryID: id,
+                isLibrary: isLib,
+                providerID: currentBrowsingProviderID.rawValue,
+                scope: scope
             )
         }
     }
@@ -2351,7 +2626,7 @@ open class LibraryWindowController: NSWindowController {
                 albumTitle: "电台",
                 durationMs: 0,
                 artworkURL: item.artworkURL,
-                providerID: "apple_music",
+                providerID: item.providerID ?? currentBrowsingProviderID.rawValue,
                 providerTrackID: item.id
             )
             let stationEntry = QueueEntry(track: stationTrack, origin: origin)
@@ -2530,7 +2805,13 @@ open class LibraryWindowController: NSWindowController {
         if let origin = savedArtistOrigin {
             savedArtistOrigin = nil
             if origin.isSearchMode {
-                if origin.isSearchResultsActive && !searchSections.isEmpty {
+                if origin.isSearchResultsActive && searchTopResult != nil {
+                    contentView.setColumnCountOverride(origin.columnCountOverride)
+                    layoutViews()
+                    contentView.setTitle(origin.title)
+                    contentView.displayItems(origin.items, animated: false)
+                    contentView.restoreScrollOrigin(origin.scrollOrigin)
+                } else if origin.isSearchResultsActive && !searchSections.isEmpty {
                     let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
                     let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
                     sidebar.setCategories(cats, selectedIndex: idx)
@@ -2561,7 +2842,10 @@ open class LibraryWindowController: NSWindowController {
         }
 
         if topBar.isSearchMode {
-            if isSearchResultsActive && !searchSections.isEmpty {
+            if isSearchResultsActive && searchTopResult != nil {
+                layoutViews()
+                selectSearchSection(at: 0)
+            } else if isSearchResultsActive && !searchSections.isEmpty {
                 let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
                 let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
                 sidebar.setCategories(cats, selectedIndex: idx)
@@ -3028,7 +3312,7 @@ open class LibraryWindowController: NSWindowController {
                 albumTitle: "Apple Music",
                 durationMs: 0,
                 artworkURL: item.artworkURL,
-                providerID: "apple_music",
+                providerID: item.providerID ?? currentBrowsingProviderID.rawValue,
                 providerTrackID: item.id
             )
             handleTracksQueueAction([track], origin: currentBrowseOrigin(for: item), intent: intent)

@@ -146,6 +146,93 @@ public enum YouTubeMusicInnerTubeParser: Sendable {
         return sections
     }
 
+    public static func parseSearchPage(
+        data: Data,
+        route: BrowseRoute,
+        query: String,
+        scopeStr: String?,
+        scope: ResourceScope
+    ) -> BrowsePageModel {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return BrowsePageModel(route: route, title: "搜索: \(query)", sections: [])
+        }
+
+        let chips = parseSearchChips(from: root, query: query, scopeStr: scopeStr, scope: scope)
+        var topResult: SearchTopResultModel?
+        var sections: [BrowseSectionModel] = []
+        let fingerprintBase = "search:\(query)"
+
+        if let contContents = root["continuationContents"] as? [String: Any],
+           let shelfCont = contContents["musicShelfContinuation"] as? [String: Any] {
+            if let sec = parseMusicShelf(shelfCont, index: 0, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                sections.append(sec)
+            }
+            return BrowsePageModel(route: route, title: "搜索: \(query)", sections: sections, chips: chips)
+        }
+
+        var looseItems: [MediaCardModel] = []
+        var looseNextToken: String?
+        let containers = collectSectionContainers(from: root)
+        for (idx, container) in containers.enumerated() {
+            if let cardShelf = container["musicCardShelfRenderer"] as? [String: Any] {
+                if topResult == nil, let parsedTop = parseTopResultCard(cardShelf, scope: scope) {
+                    topResult = parsedTop
+                } else if let sec = parseCardShelf(cardShelf, scope: scope) {
+                    sections.append(sec)
+                }
+            } else if let shelf = container["musicShelfRenderer"] as? [String: Any] {
+                if let sec = parseMusicShelf(shelf, index: idx, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                    sections.append(sec)
+                }
+            } else if let itemSection = container["itemSectionRenderer"] as? [String: Any] {
+                let innerContents = (itemSection["contents"] as? [[String: Any]]) ?? []
+                for (innerIdx, entry) in innerContents.enumerated() {
+                    if let shelf = entry["musicShelfRenderer"] as? [String: Any],
+                       let sec = parseMusicShelf(shelf, index: idx * 100 + innerIdx, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                        sections.append(sec)
+                    } else if let card = parseLooseSearchItem(entry, scope: scope) {
+                        looseItems.append(card)
+                    }
+                }
+                if looseNextToken == nil {
+                    looseNextToken = extractContinuationToken(from: itemSection)
+                }
+            } else if let card = parseLooseSearchItem(container, scope: scope) {
+                looseItems.append(card)
+            }
+        }
+
+        if !looseItems.isEmpty {
+            let resolvedToken = looseNextToken ?? extractPageContinuationToken(from: root)
+            let secID = "\(fingerprintBase):items"
+            let nextCursor = resolvedToken.map {
+                PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+            }
+            sections.append(BrowseSectionModel(id: secID, title: "搜索结果", items: looseItems, nextCursor: nextCursor))
+        }
+
+        return BrowsePageModel(
+            route: route,
+            title: "搜索: \(query)",
+            sections: sections,
+            chips: chips,
+            topResult: topResult
+        )
+    }
+
+    private static func parseLooseSearchItem(_ entry: [String: Any], scope: ResourceScope) -> MediaCardModel? {
+        if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any] {
+            return parseResponsiveListItem(row, scope: scope)
+        }
+        if let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] {
+            return parseTwoRowItem(twoRow, scope: scope)
+        }
+        if let multiRow = entry["musicMultiRowListItemRenderer"] as? [String: Any] {
+            return parseMultiRowListItem(multiRow, scope: scope)
+        }
+        return nil
+    }
+
     public static func parseSearchSections(
         data: Data,
         query: String,
@@ -167,6 +254,8 @@ public enum YouTubeMusicInnerTubeParser: Sendable {
             return []
         }
 
+        var looseItems: [MediaCardModel] = []
+        var looseNextToken: String?
         let containers = collectSectionContainers(from: root)
         for (idx, container) in containers.enumerated() {
             if let cardShelf = container["musicCardShelfRenderer"] as? [String: Any] {
@@ -177,7 +266,31 @@ public enum YouTubeMusicInnerTubeParser: Sendable {
                 if let sec = parseMusicShelf(shelf, index: idx, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
                     sections.append(sec)
                 }
+            } else if let itemSection = container["itemSectionRenderer"] as? [String: Any] {
+                let innerContents = (itemSection["contents"] as? [[String: Any]]) ?? []
+                for (innerIdx, entry) in innerContents.enumerated() {
+                    if let shelf = entry["musicShelfRenderer"] as? [String: Any],
+                       let sec = parseMusicShelf(shelf, index: idx * 100 + innerIdx, scope: scope, routeFingerprint: fingerprintBase, fallbackTitle: "搜索结果") {
+                        sections.append(sec)
+                    } else if let card = parseLooseSearchItem(entry, scope: scope) {
+                        looseItems.append(card)
+                    }
+                }
+                if looseNextToken == nil {
+                    looseNextToken = extractContinuationToken(from: itemSection)
+                }
+            } else if let card = parseLooseSearchItem(container, scope: scope) {
+                looseItems.append(card)
             }
+        }
+
+        if !looseItems.isEmpty {
+            let resolvedToken = looseNextToken ?? extractPageContinuationToken(from: root)
+            let secID = "\(fingerprintBase):items"
+            let nextCursor = resolvedToken.map {
+                PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
+            }
+            sections.append(BrowseSectionModel(id: secID, title: "搜索结果", items: looseItems, nextCursor: nextCursor))
         }
 
         return sections
@@ -594,6 +707,160 @@ public enum YouTubeMusicInnerTubeParser: Sendable {
             PageCursor(opaqueToken: $0, providerID: .youtubeMusic, scope: scope, routeFingerprint: secID)
         }
         return BrowseSectionModel(id: secID, title: title, items: items, nextCursor: next)
+    }
+
+    private static func parseTopResultCard(_ card: [String: Any], scope: ResourceScope) -> SearchTopResultModel? {
+        let title = extractText(from: card["title"]) ?? ""
+        let subtitle = extractText(from: card["subtitle"]) ?? ""
+        let artworkURL = extractBestArtworkURL(from: card["thumbnail"])
+        let nav = (card["onTap"] as? [String: Any]) ?? (card["navigationEndpoint"] as? [String: Any])
+        guard let mainCard = buildCard(
+            title: title,
+            subtitle: subtitle,
+            artworkURL: artworkURL,
+            navEndpoint: nav,
+            scope: scope,
+            durationMs: 0
+        ) else {
+            return nil
+        }
+
+        var actions: [SearchTopResultAction] = []
+        if let rawButtons = card["buttons"] as? [[String: Any]] {
+            for (idx, entry) in rawButtons.enumerated() {
+                guard let btn = entry["buttonRenderer"] as? [String: Any] else { continue }
+                let btnTitle = extractText(from: btn["text"]) ?? ""
+                guard !btnTitle.isEmpty else { continue }
+                let iconType = ((btn["icon"] as? [String: Any])?["iconType"] as? String)?.uppercased() ?? ""
+                let symbolName: String
+                let isShuffle: Bool
+                switch iconType {
+                case "MUSIC_SHUFFLE", "SHUFFLE":
+                    symbolName = "shuffle"
+                    isShuffle = true
+                case "MIX", "RADIO", "MUSIC_RADIO":
+                    symbolName = "dot.radiowaves.left.and.right"
+                    isShuffle = false
+                case "PLAY_ARROW", "PLAY":
+                    symbolName = "play.fill"
+                    isShuffle = false
+                default:
+                    if btnTitle.contains("随机") || btnTitle.lowercased().contains("shuffle") {
+                        symbolName = "shuffle"
+                        isShuffle = true
+                    } else if btnTitle.contains("合辑") || btnTitle.contains("电台") || btnTitle.lowercased().contains("radio") || btnTitle.lowercased().contains("mix") {
+                        symbolName = "dot.radiowaves.left.and.right"
+                        isShuffle = false
+                    } else {
+                        symbolName = "play.fill"
+                        isShuffle = false
+                    }
+                }
+
+                let command = (btn["command"] as? [String: Any]) ?? (btn["navigationEndpoint"] as? [String: Any])
+                let watch = command?["watchEndpoint"] as? [String: Any]
+                let watchPlaylist = command?["watchPlaylistEndpoint"] as? [String: Any]
+                let browse = command?["browseEndpoint"] as? [String: Any]
+
+                let playlistID = (watchPlaylist?["playlistId"] as? String) ?? (watch?["playlistId"] as? String)
+                let videoID = watch?["videoId"] as? String
+                let params = (watchPlaylist?["params"] as? String) ?? (watch?["params"] as? String) ?? (browse?["params"] as? String)
+                let browseID = browse?["browseId"] as? String
+
+                actions.append(SearchTopResultAction(
+                    id: "topAction:\(idx):\(btnTitle)",
+                    title: btnTitle,
+                    symbolName: symbolName,
+                    playlistID: playlistID,
+                    videoID: videoID,
+                    params: params,
+                    browseID: browseID,
+                    isShuffle: isShuffle
+                ))
+            }
+        }
+
+        var relatedItems: [MediaCardModel] = []
+        if let contents = card["contents"] as? [[String: Any]] {
+            for entry in contents {
+                if let row = entry["musicResponsiveListItemRenderer"] as? [String: Any],
+                   let subCard = parseResponsiveListItem(row, scope: scope) {
+                    relatedItems.append(subCard)
+                }
+            }
+        }
+
+        return SearchTopResultModel(card: mainCard, actions: actions, relatedItems: relatedItems)
+    }
+
+    private static func parseSearchChips(
+        from root: [String: Any],
+        query: String,
+        scopeStr: String?,
+        scope: ResourceScope
+    ) -> [BrowseChipModel] {
+        var chipNodes: [[String: Any]] = []
+
+        func collectChips(from sectionList: [String: Any]?) {
+            guard let header = sectionList?["header"] as? [String: Any],
+                  let cloud = header["chipCloudRenderer"] as? [String: Any],
+                  let chips = cloud["chips"] as? [[String: Any]] else {
+                return
+            }
+            chipNodes.append(contentsOf: chips)
+        }
+
+        if let contents = root["contents"] as? [String: Any],
+           let tabbed = contents["tabbedSearchResultsRenderer"] as? [String: Any],
+           let tabs = tabbed["tabs"] as? [[String: Any]] {
+            for tab in tabs {
+                let sectionList = ((tab["tabRenderer"] as? [String: Any])?["content"] as? [String: Any])?["sectionListRenderer"] as? [String: Any]
+                collectChips(from: sectionList)
+            }
+        }
+        if let header = root["header"] as? [String: Any],
+           let cloud = header["chipCloudRenderer"] as? [String: Any],
+           let chips = cloud["chips"] as? [[String: Any]] {
+            chipNodes.append(contentsOf: chips)
+        }
+
+        var result: [BrowseChipModel] = []
+        var seenIDs = Set<String>()
+        let deselectRoute = BrowseRoute(
+            providerID: .youtubeMusic,
+            scope: scope,
+            kind: .search(query: query, scope: scopeStr, params: nil)
+        )
+
+        for (idx, entry) in chipNodes.enumerated() {
+            guard let chip = entry["chipCloudChipRenderer"] as? [String: Any],
+                  let title = extractText(from: chip["text"]), !title.isEmpty else {
+                continue
+            }
+            let isSelected = (chip["isSelected"] as? Bool) ?? false
+            let searchEndpoint = (chip["navigationEndpoint"] as? [String: Any])?["searchEndpoint"] as? [String: Any]
+            let chipQuery = (searchEndpoint?["query"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? query
+            let chipParams = searchEndpoint?["params"] as? String
+
+            let chipID = "searchChip:\(chipParams ?? title):\(idx)"
+            guard !seenIDs.contains(chipID) else { continue }
+            seenIDs.insert(chipID)
+
+            let route = BrowseRoute(
+                providerID: .youtubeMusic,
+                scope: scope,
+                kind: .search(query: chipQuery, scope: scopeStr, params: chipParams)
+            )
+            result.append(BrowseChipModel(
+                id: chipID,
+                title: title,
+                isSelected: isSelected,
+                route: route,
+                deselectRoute: deselectRoute
+            ))
+        }
+
+        return result
     }
 
     private static func parseCardShelf(_ card: [String: Any], scope: ResourceScope) -> BrowseSectionModel? {

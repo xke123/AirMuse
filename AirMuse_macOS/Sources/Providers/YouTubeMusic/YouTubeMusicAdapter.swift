@@ -233,15 +233,16 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
                 pageTitle: title
             )
 
-        case .search(let query, let scopeStr):
-            let params: String? = (scopeStr == "library") ? "EgeKAQQoAEAB" : nil
-            let data = try await client.search(query: query, params: params)
-            let sections = YouTubeMusicInnerTubeParser.parseSearchSections(
+        case .search(let query, let scopeStr, let chipParams):
+            let effectiveParams = (chipParams?.isEmpty == false) ? chipParams : ((scopeStr == "library") ? "EgeKAQQoAEAB" : nil)
+            let data = try await client.search(query: query, params: effectiveParams)
+            return YouTubeMusicInnerTubeParser.parseSearchPage(
                 data: data,
+                route: route,
                 query: query,
+                scopeStr: scopeStr,
                 scope: scope
             )
-            return BrowsePageModel(route: route, title: "搜索: \(query)", sections: sections)
 
         case .section(let id, let title):
             let parts = id.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
@@ -384,7 +385,7 @@ public final class YouTubeMusicAdapter: PlatformAdapter, PlatformBrowseProvider,
             throw CoreError.engineUnavailable("YouTube Music 数据客户端尚未初始化")
         }
 
-        if cursor.routeFingerprint.hasPrefix("search:") {
+        if cursor.routeFingerprint.hasPrefix("search") {
             let data = try await client.searchContinuation(cursor.opaqueToken)
             let query = String(cursor.routeFingerprint.dropFirst("search:".count)).components(separatedBy: ":").first ?? ""
             let sections = YouTubeMusicInnerTubeParser.parseSearchSections(data: data, query: query, scope: cursor.scope)

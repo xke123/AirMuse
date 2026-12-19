@@ -957,6 +957,385 @@ struct YouTubeMusicPhase2Tests {
         let reloadBodyJSON = try #require(try JSONSerialization.jsonObject(with: reloadBodyData) as? [String: Any])
         #expect(reloadBodyJSON["continuation"] as? String == "reload_token_tw_12345")
     }
+
+    @Test("parseSearchPage parses filter chips, topResult hero card with buttons and 3 related tracks, and shelf sections")
+    func parseSearchPageParsesChipsAndTopResult() throws {
+        let json = """
+        {
+          "contents": {
+            "tabbedSearchResultsRenderer": {
+              "tabs": [
+                {
+                  "tabRenderer": {
+                    "content": {
+                      "sectionListRenderer": {
+                        "header": {
+                          "chipCloudRenderer": {
+                            "chips": [
+                              {
+                                "chipCloudChipRenderer": {
+                                  "text": { "runs": [ { "text": "音乐人" } ] },
+                                  "isSelected": false,
+                                  "navigationEndpoint": {
+                                    "searchEndpoint": { "query": "周杰伦", "params": "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D" }
+                                  }
+                                }
+                              },
+                              {
+                                "chipCloudChipRenderer": {
+                                  "text": { "runs": [ { "text": "歌曲" } ] },
+                                  "isSelected": false,
+                                  "navigationEndpoint": {
+                                    "searchEndpoint": { "query": "周杰伦", "params": "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D" }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "contents": [
+                          {
+                            "musicCardShelfRenderer": {
+                              "title": { "runs": [ { "text": "周杰倫" } ] },
+                              "subtitle": { "runs": [ { "text": "音乐人 • 每月听众：1600万" } ] },
+                              "thumbnail": {
+                                "musicThumbnailRenderer": {
+                                  "thumbnail": {
+                                    "thumbnails": [ { "url": "https://lh3.googleusercontent.com/jay=w544-h544" } ]
+                                  }
+                                }
+                              },
+                              "onTap": {
+                                "browseEndpoint": {
+                                  "browseId": "UC8CU5nVhKHIdAG2S-3qY5lA",
+                                  "browseEndpointContextSupportedConfigs": {
+                                    "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                  }
+                                }
+                              },
+                              "buttons": [
+                                {
+                                  "buttonRenderer": {
+                                    "text": { "runs": [ { "text": "随机播放" } ] },
+                                    "icon": { "iconType": "MUSIC_SHUFFLE" },
+                                    "command": { "watchPlaylistEndpoint": { "playlistId": "OLAK5uy_shuffle" } }
+                                  }
+                                },
+                                {
+                                  "buttonRenderer": {
+                                    "text": { "runs": [ { "text": "合辑" } ] },
+                                    "icon": { "iconType": "MIX" },
+                                    "command": { "watchPlaylistEndpoint": { "playlistId": "RDEM_jay_mix" } }
+                                  }
+                                }
+                              ],
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "song_1" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "太陽之子" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 4:58 • 播放次数：1330万" } ] } } }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "song_2" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "說好不哭" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 3:41 • 播放次数：1.2亿" } ] } } }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "song_3" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "黑色毛衣" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 4:12 • 播放次数：3743万" } ] } } }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "musicShelfRenderer": {
+                              "title": { "runs": [ { "text": "专辑" } ] },
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "七里香" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "专辑 • 周杰倫 • 2004年" } ] } } }
+                                    ],
+                                    "navigationEndpoint": {
+                                      "browseEndpoint": {
+                                        "browseId": "MPREb_qilixiang",
+                                        "browseEndpointContextSupportedConfigs": {
+                                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              ],
+                              "continuations": [
+                                { "nextContinuationData": { "continuation": "search_page_2_tok" } }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let route = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: nil), kind: .search(query: "周杰伦", scope: "catalog", params: nil))
+        let page = YouTubeMusicInnerTubeParser.parseSearchPage(data: json, route: route, query: "周杰伦", scopeStr: "catalog", scope: .catalog(region: nil))
+
+        #expect(page.chips.count == 2)
+        #expect(page.chips[0].title == "音乐人")
+        if case .search(let q, let s, let p) = page.chips[0].route.kind {
+            #expect(q == "周杰伦")
+            #expect(s == "catalog")
+            #expect(p == "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D")
+        } else {
+            Issue.record("Expected .search route on search chip")
+        }
+        if case .search(_, _, let dp) = page.chips[0].deselectRoute?.kind {
+            #expect(dp == nil)
+        } else {
+            Issue.record("Expected .search deselectRoute with nil params")
+        }
+
+        let top = try #require(page.topResult)
+        #expect(top.card.title == "周杰倫")
+        #expect(top.card.identity.kind == .artist)
+        #expect(top.actions.count == 2)
+        #expect(top.actions[0].title == "随机播放")
+        #expect(top.actions[0].isShuffle == true)
+        #expect(top.actions[0].playlistID == "OLAK5uy_shuffle")
+        #expect(top.actions[1].title == "合辑")
+        #expect(top.actions[1].symbolName == "dot.radiowaves.left.and.right")
+        #expect(top.actions[1].playlistID == "RDEM_jay_mix")
+        #expect(top.relatedItems.count == 3)
+        #expect(top.relatedItems.map(\.title) == ["太陽之子", "說好不哭", "黑色毛衣"])
+
+        // Shelf sections must not duplicate the topResult card
+        #expect(page.sections.count == 1)
+        #expect(page.sections[0].title == "专辑")
+        #expect(page.sections[0].items.first?.title == "七里香")
+        #expect(page.sections[0].nextCursor?.opaqueToken == "search_page_2_tok")
+    }
+
+    @Test("YouTubeMusicAdapter.fetchSectionPage routes both search and search: fingerprints to searchContinuation")
+    func adapterRoutesSearchContinuations() async throws {
+        let contJSON = """
+        {
+          "continuationContents": {
+            "musicShelfContinuation": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "playlistItemData": { "videoId": "cont_song_1" },
+                    "flexColumns": [
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "Continued Song" } ] } } },
+                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • Jay • 3:00" } ] } } }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let transport = MockInnerTubeTransport { req in
+            HTTPResponse(statusCode: 200, headers: [:], data: contJSON, url: req.url)
+        }
+        let client = YouTubeMusicInnerTubeClient(transport: transport) {
+            (cookieHeader: "SAPISID=abc; SID=xyz", storefront: "TW")
+        }
+        let session = SessionCoordinator(
+            providerID: ProviderID.youtubeMusic.rawValue,
+            vault: CredentialVault(store: StubSecureStore()),
+            backend: YouTubeMusicAuthBackend()
+        )
+        let adapter = YouTubeMusicAdapter(
+            provider: YouTubeMusicProvider(sessionCoordinator: session),
+            innerTubeClient: client,
+            engineFactory: { fatalError("unused") }
+        )
+
+        for fp in ["search:周杰伦:shelf:1", "search"] {
+            let cursor = PageCursor(opaqueToken: "tok_\(fp)", providerID: .youtubeMusic, scope: .catalog(region: nil), routeFingerprint: fp)
+            let sec = try await adapter.fetchSectionPage(cursor: cursor, session: nil)
+            #expect(sec.items.first?.title == "Continued Song")
+            let lastReq = await transport.capturedRequests.last
+            #expect(lastReq?.url.path.hasSuffix("/youtubei/v1/search") == true)
+        }
+    }
+
+    @Test("parseSearchPage parses itemSectionRenderer mixed results below musicCardShelfRenderer without duplicating topResult tracks")
+    func parseSearchPageParsesItemSectionRendererResults() throws {
+        let json = """
+        {
+          "contents": {
+            "tabbedSearchResultsRenderer": {
+              "tabs": [
+                {
+                  "tabRenderer": {
+                    "content": {
+                      "sectionListRenderer": {
+                        "contents": [
+                          {
+                            "musicCardShelfRenderer": {
+                              "title": { "runs": [ { "text": "周杰倫" } ] },
+                              "subtitle": { "runs": [ { "text": "音乐人 • 每月听众：1600万" } ] },
+                              "onTap": {
+                                "browseEndpoint": {
+                                  "browseId": "UC_jay",
+                                  "browseEndpointContextSupportedConfigs": {
+                                    "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" }
+                                  }
+                                }
+                              },
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "top_1" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "太陽之子" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 4:58" } ] } } }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "top_2" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "說好不哭" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 3:41" } ] } } }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "top_3" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "黑色毛衣" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 4:12" } ] } } }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "itemSectionRenderer": {
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "七里香" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "专辑 • 周杰倫 • 2004年" } ] } } }
+                                    ],
+                                    "navigationEndpoint": {
+                                      "browseEndpoint": {
+                                        "browseId": "MPREb_qilixiang",
+                                        "browseEndpointContextSupportedConfigs": {
+                                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "itemSectionRenderer": {
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "周杰倫精選60首" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "播放列表 • Steve L" } ] } } }
+                                    ],
+                                    "navigationEndpoint": {
+                                      "browseEndpoint": {
+                                        "browseId": "VLPL_jay60",
+                                        "browseEndpointContextSupportedConfigs": {
+                                          "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_PLAYLIST" }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "itemSectionRenderer": {
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "playlistItemData": { "videoId": "vid_coral" },
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "珊瑚海" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "歌曲 • 周杰倫" } ] } } }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "itemSectionRenderer": {
+                              "contents": [
+                                {
+                                  "musicResponsiveListItemRenderer": {
+                                    "flexColumns": [
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "周杰倫24H音樂時光機" } ] } } },
+                                      { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [ { "text": "电台 • 周杰倫" } ] } } }
+                                    ],
+                                    "navigationEndpoint": {
+                                      "watchPlaylistEndpoint": { "playlistId": "RDAMPL_jay24h" }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let route = BrowseRoute(providerID: .youtubeMusic, scope: .catalog(region: nil), kind: .search(query: "周杰伦", scope: "catalog", params: nil))
+        let page = YouTubeMusicInnerTubeParser.parseSearchPage(data: json, route: route, query: "周杰伦", scopeStr: "catalog", scope: .catalog(region: nil))
+
+        let top = try #require(page.topResult)
+        #expect(top.relatedItems.map(\.title) == ["太陽之子", "說好不哭", "黑色毛衣"])
+
+        #expect(page.sections.count == 1)
+        let titles = page.sections[0].items.map(\.title)
+        #expect(titles == ["七里香", "周杰倫精選60首", "珊瑚海", "周杰倫24H音樂時光機"])
+        #expect(page.sections[0].items.map(\.identity.kind) == [.album, .playlist, .song, .station])
+    }
 }
 
 private final class StubSecureStore: SecureKeyValueStore, @unchecked Sendable {

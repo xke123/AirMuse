@@ -83,7 +83,7 @@ public struct BrowseRoute: Sendable, Hashable, Codable {
         case chartCountry(tabID: String, browseID: String, countryCode: String, title: String)
         case browseTarget(browseID: String, params: String?, title: String)
         case section(id: String, title: String?)
-        case search(query: String, scope: String?)
+        case search(query: String, scope: String?, params: String? = nil)
         case detail(ResourceIdentity)
     }
 
@@ -201,6 +201,53 @@ public struct BrowseFilterMenuModel: Sendable, Hashable, Codable {
     }
 }
 
+public struct SearchTopResultAction: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let symbolName: String
+    public let playlistID: String?
+    public let videoID: String?
+    public let params: String?
+    public let browseID: String?
+    public let isShuffle: Bool
+
+    public init(
+        id: String,
+        title: String,
+        symbolName: String,
+        playlistID: String? = nil,
+        videoID: String? = nil,
+        params: String? = nil,
+        browseID: String? = nil,
+        isShuffle: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.symbolName = symbolName
+        self.playlistID = playlistID
+        self.videoID = videoID
+        self.params = params
+        self.browseID = browseID
+        self.isShuffle = isShuffle
+    }
+}
+
+public struct SearchTopResultModel: Sendable, Hashable {
+    public let card: MediaCardModel
+    public let actions: [SearchTopResultAction]
+    public let relatedItems: [MediaCardModel]
+
+    public init(
+        card: MediaCardModel,
+        actions: [SearchTopResultAction] = [],
+        relatedItems: [MediaCardModel] = []
+    ) {
+        self.card = card
+        self.actions = actions
+        self.relatedItems = relatedItems
+    }
+}
+
 public struct BrowsePageModel: Sendable {
     public let route: BrowseRoute
     public let title: String
@@ -208,6 +255,7 @@ public struct BrowsePageModel: Sendable {
     public let chips: [BrowseChipModel]
     public let nextPageCursor: PageCursor?
     public let filterMenu: BrowseFilterMenuModel?
+    public let topResult: SearchTopResultModel?
 
     public init(
         route: BrowseRoute,
@@ -215,7 +263,8 @@ public struct BrowsePageModel: Sendable {
         sections: [BrowseSectionModel],
         chips: [BrowseChipModel] = [],
         nextPageCursor: PageCursor? = nil,
-        filterMenu: BrowseFilterMenuModel? = nil
+        filterMenu: BrowseFilterMenuModel? = nil,
+        topResult: SearchTopResultModel? = nil
     ) {
         self.route = route
         self.title = title
@@ -223,5 +272,6 @@ public struct BrowsePageModel: Sendable {
         self.chips = chips
         self.nextPageCursor = nextPageCursor
         self.filterMenu = filterMenu
+        self.topResult = topResult
     }
 }

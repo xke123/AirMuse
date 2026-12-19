@@ -78,7 +78,7 @@ public final class AppleMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @
                 throw CoreError.unsupported("Unknown Apple Music tab: \(tabID)")
             }
 
-        case .search(let query, _):
+        case .search(let query, _, _):
             let result = try await provider.search(query: query)
             let sections = result.sections.map { sec in
                 let cards = sec.items.map { item -> MediaCardModel in
