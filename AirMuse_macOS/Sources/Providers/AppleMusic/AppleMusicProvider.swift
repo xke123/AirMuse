@@ -1148,7 +1148,12 @@ public actor AppleMusicProvider:
         }
 
         lines.sort(by: { $0.timeMs < $1.timeMs })
-        return LyricsDocument(trackKey: trackKey, lines: lines, statusText: lines.isEmpty ? "暂无歌词" : "歌词同步中")
+        return LyricsDocument(
+            trackKey: trackKey,
+            lines: lines,
+            statusText: lines.isEmpty ? "暂无歌词" : "歌词同步中",
+            sourceName: lines.isEmpty ? nil : "Apple Music"
+        )
     }
 
     private static func parseTimestampToMs(_ str: String) -> Int64? {

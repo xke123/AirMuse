@@ -290,6 +290,50 @@ public final class AppLifecycleCoordinator {
             }
         }
 
+        lyricsView.lyricsView.onRequestSearchCandidates = { [weak lyrics = self.lyricsRepository, weak store = self.store, weak lyricsView] query, forceRefresh in
+            Task {
+                guard let lyrics, let store else { return }
+                let state = await store.state
+                guard let track = state.currentTrack else {
+                    await MainActor.run {
+                        lyricsView?.lyricsView.updateSearchResults(.empty())
+                    }
+                    return
+                }
+                let requestedKey = track.trackKey
+                await MainActor.run {
+                    lyricsView?.lyricsView.updateTrackMetadata(title: track.title, artist: track.artistName)
+                    lyricsView?.lyricsView.setSearchLoading(true)
+                }
+                let result = await lyrics.searchPublicLyrics(for: track, customQuery: query, forceRefresh: forceRefresh)
+                let latestKey = await store.state.currentTrack?.trackKey
+                guard latestKey == requestedKey else { return }
+                await MainActor.run {
+                    lyricsView?.lyricsView.updateSearchResults(result)
+                }
+            }
+        }
+
+        lyricsView.lyricsView.onSelectSearchCandidate = { [weak lyrics = self.lyricsRepository, weak store = self.store, weak lyricsView] candidate in
+            Task {
+                guard let lyrics, let store else { return }
+                let state = await store.state
+                guard let track = state.currentTrack else {
+                    await MainActor.run {
+                        lyricsView?.lyricsView.finishApplyingCandidate(success: false, errorMessage: "当前无播放曲目")
+                    }
+                    return
+                }
+                let ok = await lyrics.applyPublicCandidate(candidate, for: track)
+                await MainActor.run {
+                    lyricsView?.lyricsView.finishApplyingCandidate(
+                        success: ok,
+                        errorMessage: ok ? nil : "该候选暂无可用歌词"
+                    )
+                }
+            }
+        }
+
         playerCtrl.onToggleLyrics = { [weak stage] in
             stage?.toggleLyrics()
         }
@@ -397,7 +441,7 @@ public final class AppLifecycleCoordinator {
             }
         }
 
-        nowPlayingSyncTask = Task { [weak store = self.store, weak lyrics = self.lyricsRepository, weak playerCtrl = self.playerWindowController, weak libCtrl = self.libraryWindowController] in
+        nowPlayingSyncTask = Task { [weak store = self.store, weak lyrics = self.lyricsRepository, weak playerCtrl = self.playerWindowController, weak libCtrl = self.libraryWindowController, weak lyricsView = self.lyricsModuleView] in
             guard let store else { return }
             var lastTrackKey: String?
             let stream = await store.playbackStream()
@@ -405,10 +449,13 @@ public final class AppLifecycleCoordinator {
                 guard !Task.isCancelled else { break }
                 if let track = state.currentTrack, track.trackKey != lastTrackKey {
                     lastTrackKey = track.trackKey
+                    let trackTitle = track.title
+                    let trackArtist = track.artistName
                     if let lyrics {
                         Task { await lyrics.requestLyrics(for: track) }
                     }
                     await MainActor.run {
+                        lyricsView?.lyricsView.updateTrackMetadata(title: trackTitle, artist: trackArtist)
                         if let libCtrl, let playerCtrl {
                             let status = libCtrl.currentFavoriteStatus(for: track)
                             playerCtrl.updateFavoriteState(

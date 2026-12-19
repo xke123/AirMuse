@@ -15,6 +15,7 @@ public actor LyricsRepositoryV2 {
     private var providers: [any MusicLyricsProvider] = []
     private var activeTrackKey: String?
     private var fetchTasks: [String: Task<Void, Never>] = [:]
+    private var searchCache: [String: PublicLyricsSearchResult] = [:]
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -53,7 +54,76 @@ public actor LyricsRepositoryV2 {
     }
 
     public func register(provider: any MusicLyricsProvider) {
+        guard !providers.contains(where: { $0.providerID == provider.providerID }) else { return }
         providers.append(provider)
+    }
+
+    private var publicProvider: PublicSyncedLyricsProvider? {
+        providers.compactMap { $0 as? PublicSyncedLyricsProvider }.first
+    }
+
+    public func searchPublicLyrics(
+        for track: MusicTrack,
+        customQuery: String? = nil,
+        forceRefresh: Bool = false
+    ) async -> PublicLyricsSearchResult {
+        let normalizedQuery = (customQuery ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cacheKey = "\(track.trackKey)||\(normalizedQuery.lowercased())"
+        if !forceRefresh, let cached = searchCache[cacheKey] {
+            return cached
+        }
+        guard let publicProvider else {
+            return .empty(trackKey: track.trackKey, queryUsed: normalizedQuery)
+        }
+        let result = await publicProvider.searchCandidates(
+            for: track,
+            customQuery: normalizedQuery.isEmpty ? nil : normalizedQuery,
+            limitPerSource: 5
+        )
+        searchCache[cacheKey] = result
+        return result
+    }
+
+    public func applyPublicCandidate(_ candidate: LyricsSearchCandidate, for track: MusicTrack) async -> Bool {
+        guard let publicProvider else { return false }
+        let key = track.trackKey
+        do {
+            guard var doc = try await publicProvider.resolveLyrics(for: candidate, trackKey: key),
+                  !doc.lines.isEmpty else {
+                return false
+            }
+            doc.sourceName = candidate.source.displayName
+            doc.matchedCandidateID = candidate.id
+            doc.confidenceScore = candidate.confidenceScore
+            await replaceCachedDocument(doc, trackKey: key, source: candidate.source.rawValue)
+            doc.offsetMs = await loadOffset(trackKey: key)
+            if activeTrackKey == nil || activeTrackKey == key {
+                await store.update(lyrics: doc)
+            }
+            AppLogger.shared.emit(
+                eventName: "lyrics.candidate.applied",
+                category: "LYRICS",
+                level: .info,
+                outcome: .succeeded,
+                source: DiagnosticSourceLocation(module: "Lyrics", component: "LyricsRepositoryV2", function: "applyPublicCandidate"),
+                payload: {
+                    DiagnosticEventPayload(
+                        context: DiagnosticContext(providerID: track.providerID, resourceRef: key),
+                        fields: [
+                            "source": .string(candidate.source.rawValue),
+                            "candidateID": .string(candidate.id),
+                            "confidenceScore": .int(candidate.confidenceScore),
+                            "lineCount": .int(doc.lines.count)
+                        ],
+                        message: "Applied public lyrics candidate \(candidate.id) (score=\(candidate.confidenceScore))"
+                    )
+                }
+            )
+            return true
+        } catch {
+            AppLogger.shared.log(category: .lyrics, level: .warn, message: "应用公共歌词候选失败: \(error.localizedDescription)")
+            return false
+        }
     }
 
     public func requestLyrics(for track: MusicTrack) async {
@@ -134,6 +204,13 @@ public actor LyricsRepositoryV2 {
     private func fetchAndPersist(track: MusicTrack) async {
         let key = track.trackKey
         defer { fetchTasks.removeValue(forKey: key) }
+
+        if track.id.hasPrefix("ra.") || track.providerTrackID.hasPrefix("ra.") {
+            guard !Task.isCancelled, activeTrackKey == key else { return }
+            let radioDoc = LyricsDocument(trackKey: key, lines: [], statusText: "广播电台（无歌词）")
+            await store.update(lyrics: radioDoc)
+            return
+        }
 
         for provider in providers {
             guard !Task.isCancelled, activeTrackKey == key else { return }
@@ -218,6 +295,26 @@ public actor LyricsRepositoryV2 {
         try? await db.inTransaction { conn in
             try conn.execute(
                 "INSERT OR REPLACE INTO lyrics_cache_v2 (track_key, source, fetched_at, payload) VALUES (?, ?, ?, ?);"
+            ) { stmt in
+                sqlite3_bind_text(stmt, 1, trackKey, -1, sqliteTransientDestructor)
+                sqlite3_bind_text(stmt, 2, source, -1, sqliteTransientDestructor)
+                sqlite3_bind_int64(stmt, 3, nowSec)
+                _ = data.withUnsafeBytes { rawBuf in
+                    sqlite3_bind_blob(stmt, 4, rawBuf.baseAddress, Int32(data.count), sqliteTransientDestructor)
+                }
+            }
+        }
+    }
+
+    private func replaceCachedDocument(_ doc: LyricsDocument, trackKey: String, source: String) async {
+        guard let data = try? encoder.encode(doc) else { return }
+        let nowSec = Int64(Date().timeIntervalSince1970)
+        try? await db.inTransaction { conn in
+            try conn.execute("DELETE FROM lyrics_cache_v2 WHERE track_key = ?;") { stmt in
+                sqlite3_bind_text(stmt, 1, trackKey, -1, sqliteTransientDestructor)
+            }
+            try conn.execute(
+                "INSERT INTO lyrics_cache_v2 (track_key, source, fetched_at, payload) VALUES (?, ?, ?, ?);"
             ) { stmt in
                 sqlite3_bind_text(stmt, 1, trackKey, -1, sqliteTransientDestructor)
                 sqlite3_bind_text(stmt, 2, source, -1, sqliteTransientDestructor)

@@ -16,6 +16,11 @@ private class FlippedStackView: NSStackView {
 open class LyricsView: NSView {
 
     public var onAdjustOffset: ((Int64) -> Void)?
+    public var onRequestSearchCandidates: ((String?, Bool) -> Void)?
+    public var onSelectSearchCandidate: ((LyricsSearchCandidate) -> Void)?
+
+    public let searchResultsPanel = LyricsSearchResultsPanelView()
+    public private(set) var isSearchPanelVisible: Bool = false
 
     private let lyricsMotionID = "LyricsView-\(UUID().uuidString)"
     private let scrollView = NSScrollView()
@@ -28,6 +33,7 @@ open class LyricsView: NSView {
     private let offsetLabel = NSTextField(labelWithString: "偏移: 0.0s")
     private let minusButton = GlassButton(image: NSImage(systemSymbolName: "minus", accessibilityDescription: "-0.5s"), size: CGSize(width: 24, height: 24))
     private let plusButton = GlassButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: "+0.5s"), size: CGSize(width: 24, height: 24))
+    private let searchResultsButton = NSButton()
 
     private var currentDocument: LyricsDocument = .empty
     public private(set) var activeLineIndex: Int = -1
@@ -35,6 +41,7 @@ open class LyricsView: NSView {
     private var isMiniMode: Bool = false
     private var transitionMiniOverride: Bool? = nil
     private var lastPlaybackPositionMs: Int64 = 0
+    private var loadedSearchTrackKey: String? = nil
 
     /// M18: Manual scroll pause state; resets on resume click, track switch, or view hide.
     public private(set) var isManualScrollPaused: Bool = false
@@ -127,11 +134,88 @@ open class LyricsView: NSView {
             self.updatePlaybackPosition(ms: self.lastPlaybackPositionMs, allowSmallBackward: true)
         }
         offsetControlBar.addSubview(plusButton)
+
+        searchResultsButton.title = "匹配结果"
+        searchResultsButton.bezelStyle = .inline
+        searchResultsButton.isBordered = false
+        searchResultsButton.wantsLayer = true
+        searchResultsButton.layer?.backgroundColor = NSColor(srgbRed: 30/255.0, green: 34/255.0, blue: 42/255.0, alpha: 0.85).cgColor
+        searchResultsButton.layer?.borderColor = NSColor(white: 1.0, alpha: 0.24).cgColor
+        searchResultsButton.layer?.borderWidth = 0.75
+        searchResultsButton.layer?.cornerRadius = 11
+        searchResultsButton.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        searchResultsButton.contentTintColor = OriginalDesignTokens.Colors.titleSilver
+        searchResultsButton.toolTip = "查看公共歌词检索结果（LRCLIB + 网易云）"
+        searchResultsButton.target = self
+        searchResultsButton.action = #selector(handleSearchResultsButtonClicked)
+        offsetControlBar.addSubview(searchResultsButton)
+
         addSubview(offsetControlBar)
+
+        searchResultsPanel.isHidden = true
+        searchResultsPanel.onClose = { [weak self] in
+            self?.setSearchPanelVisible(false)
+        }
+        searchResultsPanel.onSearchRequested = { [weak self] query, forceRefresh in
+            guard let self else { return }
+            self.searchResultsPanel.setLoading(true)
+            self.onRequestSearchCandidates?(query, forceRefresh)
+        }
+        searchResultsPanel.onSelectCandidate = { [weak self] candidate in
+            self?.onSelectSearchCandidate?(candidate)
+        }
+        addSubview(searchResultsPanel)
+    }
+
+    @objc private func handleSearchResultsButtonClicked() {
+        toggleSearchPanel()
+    }
+
+    public func toggleSearchPanel() {
+        setSearchPanelVisible(!isSearchPanelVisible)
+    }
+
+    public func setSearchPanelVisible(_ visible: Bool) {
+        let targetVisible = visible && !isMiniMode
+        isSearchPanelVisible = targetVisible
+        searchResultsPanel.isHidden = !targetVisible
+        updateSearchResultsButtonStyle()
+        needsLayout = true
+
+        if targetVisible {
+            if loadedSearchTrackKey != currentDocument.trackKey || searchResultsPanel.displayedCandidates.isEmpty {
+                searchResultsPanel.setLoading(true)
+                onRequestSearchCandidates?(nil, false)
+            }
+        }
+    }
+
+    public func updateTrackMetadata(title: String, artist: String) {
+        let q = [title, artist].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: " ")
+        searchResultsPanel.setDefaultQuery(q)
+    }
+
+    public func setSearchLoading(_ loading: Bool) {
+        searchResultsPanel.setLoading(loading)
+    }
+
+    public func updateSearchResults(_ result: PublicLyricsSearchResult) {
+        loadedSearchTrackKey = result.trackKey
+        searchResultsPanel.updateResults(result, activeCandidateID: currentDocument.matchedCandidateID)
+    }
+
+    public func finishApplyingCandidate(success: Bool, errorMessage: String? = nil) {
+        searchResultsPanel.setApplying(candidateID: nil)
+        if success {
+            searchResultsPanel.showErrorBanner(nil)
+            setSearchPanelVisible(false)
+        } else {
+            searchResultsPanel.showErrorBanner(errorMessage ?? "该候选暂无可用歌词")
+        }
     }
 
     @objc private func handleUserDidStartLiveScroll() {
-        guard !currentDocument.lines.isEmpty, !isMiniMode else { return }
+        guard !currentDocument.lines.isEmpty, currentDocument.isSynced, !isMiniMode else { return }
         pauseAutoFollowForManualScroll()
     }
 
@@ -154,6 +238,9 @@ open class LyricsView: NSView {
         if mini {
             stopScrollDriver()
             resumeFollowButton.isHidden = true
+            isSearchPanelVisible = false
+            searchResultsPanel.isHidden = true
+            updateSearchResultsButtonStyle()
         }
         needsLayout = true
         updateMiniLyricText()
@@ -188,6 +275,7 @@ open class LyricsView: NSView {
             scrollView.isHidden = true
             statusLabel.isHidden = true
             resumeFollowButton.isHidden = true
+            searchResultsPanel.isHidden = true
             let sidePad = min(48.0 * s, bounds.width * 0.2)
             miniLyricView.frame = NSRect(x: sidePad, y: 0, width: max(20, bounds.width - sidePad * 2), height: bounds.height)
             return
@@ -202,6 +290,14 @@ open class LyricsView: NSView {
         let btnH: CGFloat = 22
         resumeFollowButton.frame = NSRect(x: bounds.width - btnW - 12, y: barH + 8, width: btnW, height: btnH)
 
+        searchResultsPanel.frame = NSRect(
+            x: 8,
+            y: barH + 6,
+            width: max(60, bounds.width - 16),
+            height: max(80, bounds.height - barH - 14)
+        )
+        searchResultsPanel.isHidden = !isSearchPanelVisible
+
         if currentDocument.lines.isEmpty {
             statusLabel.isHidden = false
             scrollView.isHidden = true
@@ -211,9 +307,11 @@ open class LyricsView: NSView {
             scrollView.isHidden = false
         }
 
+        let searchBtnW: CGFloat = 82
         minusButton.frame = NSRect(x: 14, y: 4, width: 22, height: 22)
         plusButton.frame = NSRect(x: 42, y: 4, width: 22, height: 22)
-        offsetLabel.frame = NSRect(x: 72, y: 2, width: 150, height: 24)
+        searchResultsButton.frame = NSRect(x: max(140, bounds.width - searchBtnW - 12), y: 5, width: searchBtnW, height: 22)
+        offsetLabel.frame = NSRect(x: 70, y: 2, width: max(60, searchResultsButton.frame.minX - 76), height: 24)
 
         updateDocumentFrame()
     }
@@ -225,7 +323,7 @@ open class LyricsView: NSView {
     }
 
     public var currentMiniLyricText: String {
-        if !currentDocument.lines.isEmpty {
+        if currentDocument.isSynced && !currentDocument.lines.isEmpty {
             let idx = (activeLineIndex >= 0 && activeLineIndex < currentDocument.lines.count) ? activeLineIndex : 0
             return currentDocument.lines[idx].text
         }
@@ -237,9 +335,9 @@ open class LyricsView: NSView {
     }
 
     public func updateLyrics(_ doc: LyricsDocument) {
-        // M18: Normalize out-of-order lyrics stably by timeMs
+        // M18: Normalize out-of-order synced lyrics stably by timeMs; preserve order for plain-text lyrics.
         var normalizedDoc = doc
-        if doc.lines.count > 1 {
+        if doc.isSynced && doc.lines.count > 1 {
             let isSorted = zip(doc.lines, doc.lines.dropFirst()).allSatisfy { $0.timeMs <= $1.timeMs }
             if !isSorted {
                 normalizedDoc.lines = doc.lines.sorted { $0.timeMs < $1.timeMs }
@@ -248,6 +346,7 @@ open class LyricsView: NSView {
 
         if !normalizedDoc.lines.isEmpty,
            normalizedDoc.trackKey == currentDocument.trackKey,
+           normalizedDoc.isSynced == currentDocument.isSynced,
            normalizedDoc.lines.count == currentDocument.lines.count,
            zip(normalizedDoc.lines, currentDocument.lines).allSatisfy({ $0.timeMs == $1.timeMs && $0.text == $1.text && $0.translation == $1.translation }),
            documentView.arrangedSubviews.count == normalizedDoc.lines.count {
@@ -259,12 +358,23 @@ open class LyricsView: NSView {
             return
         }
 
+        let trackChanged = (normalizedDoc.trackKey != currentDocument.trackKey)
         currentDocument = normalizedDoc
         currentOffsetMs = normalizedDoc.offsetMs
         isManualScrollPaused = false
         resumeFollowButton.isHidden = true
         stopScrollDriver()
         updateOffsetLabel()
+        updateSearchResultsButtonStyle()
+
+        if trackChanged {
+            loadedSearchTrackKey = nil
+            searchResultsPanel.clear()
+            if isSearchPanelVisible && !normalizedDoc.trackKey.isEmpty {
+                searchResultsPanel.setLoading(true)
+                onRequestSearchCandidates?(nil, false)
+            }
+        }
 
         documentView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         activeLineIndex = -1
@@ -288,7 +398,7 @@ open class LyricsView: NSView {
         }
 
         for line in normalizedDoc.lines {
-            let lineView = makeLineView(for: line)
+            let lineView = makeLineView(for: line, isPlainText: !normalizedDoc.isSynced)
             documentView.addArrangedSubview(lineView)
         }
 
@@ -329,7 +439,7 @@ open class LyricsView: NSView {
             effectiveMs = max(prevPos, ms)
         }
         lastPlaybackPositionMs = effectiveMs
-        guard !currentDocument.lines.isEmpty else { return }
+        guard !currentDocument.lines.isEmpty, currentDocument.isSynced else { return }
 
         let adjustedMs = effectiveMs - currentOffsetMs
 
@@ -355,7 +465,7 @@ open class LyricsView: NSView {
         highlightActiveLine(index: newIdx, immediateScroll: isSeekJump)
     }
 
-    private func makeLineView(for line: LyricsLine) -> NSView {
+    private func makeLineView(for line: LyricsLine, isPlainText: Bool = false) -> NSView {
         let container = NSStackView()
         container.orientation = .vertical
         container.alignment = .centerX
@@ -363,7 +473,7 @@ open class LyricsView: NSView {
 
         let mainLabel = NSTextField(labelWithString: line.text)
         mainLabel.font = DesignTokens.Typography.lyricsNormal
-        mainLabel.textColor = OriginalDesignTokens.Colors.dimSilver
+        mainLabel.textColor = isPlainText ? OriginalDesignTokens.Colors.titleSilver : OriginalDesignTokens.Colors.dimSilver
         mainLabel.alignment = .center
         mainLabel.lineBreakMode = .byWordWrapping
         mainLabel.maximumNumberOfLines = 0
@@ -379,6 +489,9 @@ open class LyricsView: NSView {
             container.addArrangedSubview(transLabel)
         }
 
+        if isPlainText {
+            container.alphaValue = 0.90
+        }
         return container
     }
 
@@ -479,7 +592,34 @@ open class LyricsView: NSView {
     }
 
     private func updateOffsetLabel() {
-        let sec = Double(currentOffsetMs) / 1000.0
-        offsetLabel.stringValue = String(format: "偏移: %+.1fs", sec)
+        if !currentDocument.isSynced && !currentDocument.lines.isEmpty {
+            offsetLabel.stringValue = "纯文本 · 无时间轴"
+            minusButton.isEnabled = false
+            plusButton.isEnabled = false
+            minusButton.alphaValue = 0.35
+            plusButton.alphaValue = 0.35
+        } else {
+            let sec = Double(currentOffsetMs) / 1000.0
+            offsetLabel.stringValue = String(format: "偏移: %+.1fs", sec)
+            minusButton.isEnabled = true
+            plusButton.isEnabled = true
+            minusButton.alphaValue = 1.0
+            plusButton.alphaValue = 1.0
+        }
+    }
+
+    private func updateSearchResultsButtonStyle() {
+        if let score = currentDocument.confidenceScore {
+            searchResultsButton.title = "匹配 \(score)%"
+        } else {
+            searchResultsButton.title = "匹配结果"
+        }
+        if isSearchPanelVisible {
+            searchResultsButton.layer?.backgroundColor = NSColor(srgbRed: 56/255.0, green: 139/255.0, blue: 253/255.0, alpha: 0.28).cgColor
+            searchResultsButton.layer?.borderColor = NSColor(srgbRed: 125/255.0, green: 195/255.0, blue: 255/255.0, alpha: 0.55).cgColor
+        } else {
+            searchResultsButton.layer?.backgroundColor = NSColor(srgbRed: 30/255.0, green: 34/255.0, blue: 42/255.0, alpha: 0.85).cgColor
+            searchResultsButton.layer?.borderColor = NSColor(white: 1.0, alpha: 0.24).cgColor
+        }
     }
 }

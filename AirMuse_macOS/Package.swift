@@ -148,7 +148,7 @@ let package = Package(
         ),
         .testTarget(
             name: "UnitTests",
-            dependencies: ["Domain", "Providers", "PlatformRuntime", "Application", "Playback", "Infrastructure"],
+            dependencies: ["Domain", "Providers", "PlatformRuntime", "Application", "Playback", "Lyrics", "Infrastructure"],
             path: "Tests/Unit",
             swiftSettings: sharedSwiftSettings
         ),
