@@ -251,4 +251,56 @@ public enum DiagnosticBundleExporter {
         }
         return lines.joined(separator: "\n")
     }
+
+    public static func buildFullLogsMarkdown(
+        retained: DiagnosticRetainedExport,
+        snapshots: DiagnosticSnapshotBundle,
+        perf: [DiagnosticMetricSummary],
+        environment: AppEnvironmentInfo
+    ) -> String {
+        var lines: [String] = [
+            buildSummaryMarkdown(
+                retained: retained,
+                snapshots: snapshots,
+                perf: perf,
+                environment: environment
+            ),
+            "",
+            "## Full Events (\(retained.events.count))"
+        ]
+        for ev in retained.events {
+            let time = LogEntry(from: ev).formattedTime
+            var line = "- [seq \(ev.sequence)] [\(time)] [\(ev.level.rawValue)] [\(ev.category)] [\(ev.eventName)] [trace=\(ev.traceID.uuidString.prefix(8))] \(ev.message)"
+            if let durationMs = ev.durationMs {
+                line += String(format: " (%.2fms)", durationMs)
+            }
+            if let outcome = ev.outcome {
+                line += " outcome=\(outcome.rawValue)"
+            }
+            if let err = ev.error {
+                line += " error=\(err.domain):\(err.code) \(err.safeSummary)"
+            }
+            lines.append(line)
+            if !ev.fields.isEmpty {
+                let formattedFields = ev.fields.keys.sorted().map { key in
+                    "\(key)=\(formatFieldValue(ev.fields[key]!))"
+                }.joined(separator: ", ")
+                lines.append("  fields: \(formattedFields)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func formatFieldValue(_ value: DiagnosticFieldValue) -> String {
+        switch value {
+        case .string(let s): return s
+        case .int(let n): return String(n)
+        case .int64(let n): return String(n)
+        case .uint64(let n): return String(n)
+        case .double(let d): return String(d)
+        case .bool(let b): return String(b)
+        case .strings(let arr): return "[\(arr.joined(separator: ", "))]"
+        case .absent: return "absent"
+        }
+    }
 }

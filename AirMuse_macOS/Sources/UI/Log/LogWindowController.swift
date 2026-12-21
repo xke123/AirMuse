@@ -19,7 +19,7 @@ open class LogWindow: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        minSize = NSSize(width: 540, height: 340)
+        minSize = NSSize(width: 680, height: 340)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
@@ -51,6 +51,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     private let pauseButton = NSButton(checkboxWithTitle: "暂停", target: nil, action: nil)
 
     private let copySummaryButton = NSButton()
+    private let copyFullLogsButton = NSButton()
     private let exportZipButton = NSButton()
     private let snapshotRefreshButton = NSButton()
     private let probeButton = NSButton()
@@ -75,6 +76,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     private var isPausedDisplay: Bool = false
     private var lastCursor: UInt64 = 0
     private var subscriptionTask: Task<Void, Never>?
+    private var feedbackTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     private var diagnosticFetch: (@Sendable () async throws -> [MusicTrack])?
     private var diagnosticsProvider: (@Sendable () async -> String)?
@@ -93,7 +95,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         let rect = NSRect(
             x: screenFrame.minX + 40,
             y: screenFrame.maxY - 520,
-            width: 720,
+            width: 780,
             height: 480
         )
         let window = LogWindow(contentRect: rect)
@@ -218,6 +220,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         container.addSubview(pauseButton)
 
         configureActionButton(copySummaryButton, title: "复制摘要", action: #selector(copySummaryClicked))
+        configureActionButton(copyFullLogsButton, title: "复制日志", action: #selector(copyFullLogsClicked))
         configureActionButton(exportZipButton, title: "导出 ZIP", action: #selector(exportZipClicked))
         configureActionButton(snapshotRefreshButton, title: "采集快照", action: #selector(refreshSnapshotsClicked))
         configureActionButton(probeButton, title: "主动探测", action: #selector(activeProbeClicked))
@@ -296,12 +299,13 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         // Second toolbar row
         let row2Y: CGFloat = 32
         levelPopup.frame = NSRect(x: 10, y: row2Y, width: 78, height: 20)
-        searchField.frame = NSRect(x: 94, y: row2Y, width: max(100, w - 530), height: 20)
-        followButton.frame = NSRect(x: w - 428, y: row2Y, width: 52, height: 20)
-        pauseButton.frame = NSRect(x: w - 374, y: row2Y, width: 52, height: 20)
-        snapshotRefreshButton.frame = NSRect(x: w - 320, y: row2Y, width: 62, height: 20)
-        probeButton.frame = NSRect(x: w - 254, y: row2Y, width: 62, height: 20)
-        copySummaryButton.frame = NSRect(x: w - 188, y: row2Y, width: 62, height: 20)
+        searchField.frame = NSRect(x: 94, y: row2Y, width: max(80, w - 596), height: 20)
+        followButton.frame = NSRect(x: w - 494, y: row2Y, width: 52, height: 20)
+        pauseButton.frame = NSRect(x: w - 440, y: row2Y, width: 52, height: 20)
+        snapshotRefreshButton.frame = NSRect(x: w - 386, y: row2Y, width: 62, height: 20)
+        probeButton.frame = NSRect(x: w - 320, y: row2Y, width: 62, height: 20)
+        copySummaryButton.frame = NSRect(x: w - 254, y: row2Y, width: 62, height: 20)
+        copyFullLogsButton.frame = NSRect(x: w - 188, y: row2Y, width: 62, height: 20)
         exportZipButton.frame = NSRect(x: w - 122, y: row2Y, width: 60, height: 20)
         clearViewButton.frame = NSRect(x: w - 58, y: row2Y, width: 50, height: 20)
         deleteLogsButton.frame = NSRect(x: w - 95, y: 6, width: 64, height: 20)
@@ -435,7 +439,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
     }
 
     @objc private func copySummaryClicked() {
-        Task {
+        Task { [weak self] in
             let retained = await AppLogger.shared.exportRetained(timeoutSeconds: 1.5)
             let snapshots = await DiagnosticSnapshotCoordinator.shared.captureAll()
             let perf = DiagnosticPerformanceAggregator.shared.allSummaries()
@@ -447,6 +451,38 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
             )
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(md, forType: .string)
+            guard let self else { return }
+            self.flashCopiedFeedback(button: self.copySummaryButton, restoredTitle: "复制摘要")
+        }
+    }
+
+    @objc private func copyFullLogsClicked() {
+        Task { [weak self] in
+            let retained = await AppLogger.shared.exportRetained(timeoutSeconds: 1.5)
+            let snapshots = await DiagnosticSnapshotCoordinator.shared.captureAll()
+            let perf = DiagnosticPerformanceAggregator.shared.allSummaries()
+            let md = DiagnosticBundleExporter.buildFullLogsMarkdown(
+                retained: retained,
+                snapshots: snapshots,
+                perf: perf,
+                environment: AppLogger.shared.environment
+            )
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(md, forType: .string)
+            guard let self else { return }
+            self.flashCopiedFeedback(button: self.copyFullLogsButton, restoredTitle: "复制日志")
+        }
+    }
+
+    private func flashCopiedFeedback(button: NSButton, restoredTitle: String) {
+        let key = ObjectIdentifier(button)
+        feedbackTasks[key]?.cancel()
+        button.title = "已复制"
+        feedbackTasks[key] = Task { [weak self, weak button] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            button?.title = restoredTitle
+            self?.feedbackTasks[key] = nil
         }
     }
 

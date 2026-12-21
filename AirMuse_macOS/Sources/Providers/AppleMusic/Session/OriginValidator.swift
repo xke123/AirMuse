@@ -21,11 +21,17 @@ public enum OriginValidator: Sendable {
         "apple.com"
     ]
 
-    /// Validates that a URL uses HTTPS and belongs strictly to an allowed Apple Music / Apple ID host.
+    /// Validates that a URL uses HTTPS and belongs strictly to an allowed Apple host,
+    /// or is `about:blank` / `about:srcdoc` used by Apple auth widgets and OAuth iframes.
     public static func isAllowedNavigationURL(_ url: URL?) -> Bool {
-        guard let url,
-              let scheme = url.scheme?.lowercased(),
-              scheme == "https",
+        guard let url, let scheme = url.scheme?.lowercased() else {
+            return false
+        }
+        if scheme == "about" {
+            let normalized = url.absoluteString.lowercased()
+            return normalized == "about:blank" || normalized == "about:srcdoc"
+        }
+        guard scheme == "https",
               let host = url.host?.lowercased(),
               !host.isEmpty else {
             return false
@@ -33,14 +39,16 @@ public enum OriginValidator: Sendable {
         return isAllowedHost(host)
     }
 
-    /// Validates exact host or strict subdomain boundary (`.music.apple.com`, `.apple.com`).
+    /// Validates exact root or strict subdomain boundary for official Apple domains.
     public static func isAllowedHost(_ rawHost: String) -> Bool {
         let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !host.isEmpty else { return false }
         if allowedExactHosts.contains(host) {
             return true
         }
-        return host.hasSuffix(".music.apple.com")
+        return host == "apple.com" || host.hasSuffix(".apple.com")
+            || host == "cdn-apple.com" || host.hasSuffix(".cdn-apple.com")
+            || host == "icloud.com" || host.hasSuffix(".icloud.com")
     }
 
     /// Validates cookie domain for `media-user-token` and Apple Music session cookies.

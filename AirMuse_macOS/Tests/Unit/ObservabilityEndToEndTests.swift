@@ -159,6 +159,57 @@ struct ObservabilityEndToEndTests {
         #expect(fullSummary.sampleCount == iterations)
         print("[T58_BENCHMARK] off_p50=\(String(format: "%.4f", offSummary.p50Ms ?? -1))ms normal_p50=\(String(format: "%.4f", normalSummary.p50Ms ?? -1))ms normal_p95=\(String(format: "%.4f", normalSummary.p95Ms ?? -1))ms full_p50=\(String(format: "%.4f", fullSummary.p50Ms ?? -1))ms full_p95=\(String(format: "%.4f", fullSummary.p95Ms ?? -1))ms")
     }
+
+    @Test("Full logs markdown includes summary and detailed events with fields and error info")
+    func fullLogsMarkdownIncludesSummaryAndEventDetails() async {
+        let dir = URL(fileURLWithPath: "/tmp/obs_full_md_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let logger = AppLogger(logDirectoryURL: dir.appendingPathComponent("logs"), mode: .fullTrace, consoleEchoEnabled: false)
+        let snapCoord = DiagnosticSnapshotCoordinator()
+        let perfAgg = DiagnosticPerformanceAggregator()
+
+        logger.emit(
+            eventName: "playback.item.failed",
+            category: "PLAYBACK",
+            level: .error,
+            outcome: .failed,
+            durationMs: 12.34,
+            source: DiagnosticSourceLocation(module: "Tests", component: "FullLogs", function: "fullLogsMarkdown"),
+            payload: {
+                DiagnosticEventPayload(
+                    fields: [
+                        "trackTitle": .string("Sample Track"),
+                        "retryCount": .int(2),
+                        "flags": .strings(["a", "b"])
+                    ],
+                    error: DiagnosticErrorInfo(domain: "TestDomain", code: "404", safeSummary: "track unavailable"),
+                    message: "failed to start item"
+                )
+            }
+        )
+
+        let retained = await logger.exportRetained(timeoutSeconds: 1.5)
+        let snapshots = await snapCoord.captureAll()
+        let md = DiagnosticBundleExporter.buildFullLogsMarkdown(
+            retained: retained,
+            snapshots: snapshots,
+            perf: perfAgg.allSummaries(),
+            environment: logger.environment
+        )
+
+        #expect(md.contains("# M.log Diagnostics Summary"))
+        #expect(md.contains("## Full Events (\(retained.events.count))"))
+        #expect(md.contains("[seq 1]"))
+        #expect(md.contains("[ERROR] [PLAYBACK] [playback.item.failed]"))
+        #expect(md.contains("failed to start item"))
+        #expect(md.contains("(12.34ms)"))
+        #expect(md.contains("outcome=failed"))
+        #expect(md.contains("error=TestDomain:404 track unavailable"))
+        #expect(md.contains("fields: flags=[a, b], retryCount=2, trackTitle=Sample Track"))
+
+        await logger.shutdown(timeoutSeconds: 1.0)
+    }
 }
 
 private actor NoOpTestEngine: PlaybackEngineProtocol {
