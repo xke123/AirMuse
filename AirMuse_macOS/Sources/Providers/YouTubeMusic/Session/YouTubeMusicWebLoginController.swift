@@ -17,6 +17,7 @@ public final class YouTubeMusicWebLoginController: NSObject {
     private var loginWebView: WKWebView?
     private var cookieObserverInstalled = false
     private var isCapturingCookies = false
+    private var lastAttemptedCookieSignature: String?
 
     public var onGoogleLoginBlocked: ((String) -> Void)?
 
@@ -28,6 +29,8 @@ public final class YouTubeMusicWebLoginController: NSObject {
 
     public func startLogin() async -> WKWebView {
         tearDownWebView()
+        isCapturingCookies = false
+        lastAttemptedCookieSignature = nil
         let attemptID = await sessionCoordinator.beginLoginAttempt()
         self.activeAttemptID = attemptID
 
@@ -78,6 +81,8 @@ public final class YouTubeMusicWebLoginController: NSObject {
     public func cancelLogin() {
         let attempt = activeAttemptID
         activeAttemptID = nil
+        isCapturingCookies = false
+        lastAttemptedCookieSignature = nil
         tearDownWebView()
         if let attempt {
             Task { await sessionCoordinator.cancelLoginAttempt(attempt) }
@@ -116,11 +121,13 @@ public final class YouTubeMusicWebLoginController: NSObject {
                     return d.hasSuffix("youtube.com") &&
                         (cookie.name == "SAPISID" || cookie.name == "__Secure-3PAPISID" || cookie.name == "LOGIN_INFO")
                 }
-                guard hasYouTubeAuth, YouTubeMusicCookieAuth.sapisidValue(from: map) != nil else {
+                guard hasYouTubeAuth,
+                      YouTubeMusicCookieAuth.sapisidValue(from: map) != nil,
+                      serialized != self.lastAttemptedCookieSignature else {
                     return
                 }
 
-                self.activeAttemptID = nil
+                self.lastAttemptedCookieSignature = serialized
                 do {
                     _ = try await self.sessionCoordinator.completeLoginAttempt(
                         attempt,
@@ -128,9 +135,11 @@ public final class YouTubeMusicWebLoginController: NSObject {
                         clientToken: YouTubeMusicCookieAuth.defaultClientVersion,
                         storefrontHint: "GLOBAL"
                     )
+                    self.activeAttemptID = nil
+                    self.tearDownWebView()
                     AppLogger.shared.log(category: .auth, level: .info, message: "YouTube Music 网页登录验证成功")
                 } catch {
-                    AppLogger.shared.log(category: .auth, level: .warn, message: "YouTube Music 网页登录校验失败: \(error.localizedDescription)")
+                    AppLogger.shared.log(category: .auth, level: .warn, message: "YouTube Music 网页登录校验失败，等待后续 Cookie 更新重试: \(error.localizedDescription)")
                 }
             }
         }

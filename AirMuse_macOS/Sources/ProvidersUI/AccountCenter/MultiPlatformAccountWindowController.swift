@@ -157,6 +157,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             self?.appleMusicWebLoginController.cancelLogin()
             self?.accountCenterView.appleMusicBodyView.dismissWebLogin()
         }
+        appleMusicWebLoginController.onUnsupportedFlow = { [weak self] message in
+            self?.accountCenterView.appleMusicBodyView.showWebLoginWarning(message)
+        }
 
         // YouTube Music callbacks
         let ytmBody = accountCenterView.youtubeMusicBodyView
@@ -267,9 +270,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 self.refreshAppleMusicView()
                 self.syncAllTabStates()
 
-                if snap.sessionState == .authenticated {
+                if snap.sessionState == .authenticated && self.accountCenterView.appleMusicBodyView.isWebLoginPresented {
                     Task { @MainActor [weak self] in
-                        try? await Task.sleep(for: .seconds(1.5))
+                        try? await Task.sleep(for: .seconds(1.0))
                         self?.accountCenterView.appleMusicBodyView.dismissWebLogin()
                     }
                 }
@@ -288,9 +291,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                     self.refreshYouTubeMusicView()
                     self.syncAllTabStates()
 
-                    if snap.sessionState == .authenticated {
+                    if snap.sessionState == .authenticated && self.accountCenterView.youtubeMusicBodyView.isWebLoginPresented {
                         Task { @MainActor [weak self] in
-                            try? await Task.sleep(for: .seconds(1.5))
+                            try? await Task.sleep(for: .seconds(1.0))
                             self?.accountCenterView.youtubeMusicBodyView.dismissWebLogin()
                         }
                     }
@@ -375,7 +378,13 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         if autoStartLogin, let target = providerID {
             let isImpl = implementedPlatforms.contains(target)
             let currentState = latestSnapshots[target]?.sessionState ?? .signedOut
-            if isImpl && currentState != .authenticated {
+            let shouldAutoStart: Bool = switch currentState {
+            case .signedOut, .expired, .failed:
+                true
+            case .restoring, .verifying, .authenticating, .authenticated, .offlineUnverified, .invalidating:
+                false
+            }
+            if isImpl && shouldAutoStart {
                 loginHandlers[target]?()
             }
         }

@@ -81,11 +81,18 @@ public struct YouTubeMusicAuthBackend: SessionAuthBackendProtocol, Sendable {
             throw CoreError.transport(statusCode: nil, message: err.localizedDescription)
         }
 
-        if response.statusCode == 401 || response.statusCode == 403 {
+        if response.statusCode == 401 {
             throw CoreError.userCredentialInvalid
+        }
+        if response.statusCode == 403 {
+            throw CoreError.forbidden("YouTube Music 账户校验返回 HTTP 403")
         }
         guard (200..<300).contains(response.statusCode) else {
             throw CoreError.server(statusCode: response.statusCode, message: "YouTube Music account verification HTTP \(response.statusCode)")
+        }
+
+        guard (try? JSONSerialization.jsonObject(with: response.data) as? [String: Any]) != nil else {
+            throw CoreError.transport(statusCode: response.statusCode, message: "YouTube Music 账户校验返回了非 JSON 响应")
         }
 
         guard let parsed = Self.parseAccountMenuResponse(data: response.data) else {

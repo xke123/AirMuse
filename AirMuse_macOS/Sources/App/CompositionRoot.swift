@@ -81,14 +81,12 @@ public final class CompositionRoot {
                 await engine.isolateAndReset()
             },
             onClearWebSessionData: {
-                await MainActor.run {
+                await { @MainActor in
                     let ds = runtime.dataStore
-                    Task {
-                        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-                        let records = await ds.dataRecords(ofTypes: types)
-                        await ds.removeData(ofTypes: types, for: records)
-                    }
-                }
+                    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                    let records = await ds.dataRecords(ofTypes: types)
+                    await ds.removeData(ofTypes: types, for: records)
+                }()
             }
         )
         self.sessionCoordinator = coordinator
@@ -125,13 +123,11 @@ public final class CompositionRoot {
                 await ytmEngine.isolateAndReset()
             },
             onClearWebSessionData: {
-                await MainActor.run {
-                    let _ = Task { @MainActor in
-                        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-                        let records = await ytmDataStore.dataRecords(ofTypes: types)
-                        await ytmDataStore.removeData(ofTypes: types, for: records)
-                    }
-                }
+                await { @MainActor in
+                    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                    let records = await ytmDataStore.dataRecords(ofTypes: types)
+                    await ytmDataStore.removeData(ofTypes: types, for: records)
+                }()
             }
         )
         self.youtubeMusicSessionCoordinator = ytmCoordinator

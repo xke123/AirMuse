@@ -398,6 +398,42 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
         }
     }
 
+    private func syncActiveEngineIdentityIfNeeded(for engine: any PlaybackEngineProtocol, latestID: UUID) async {
+        guard activeEngineID != latestID else { return }
+        let previousID = activeEngineID
+        routingGeneration &+= 1
+        let expectedGen = routingGeneration
+        activeEventTask?.cancel()
+        activeEngineID = latestID
+        handoffState = .active(latestID)
+
+        AppLogger.shared.emit(
+            eventName: "engine.identity.synced",
+            category: "ENGINE_ROUTER",
+            level: .info,
+            outcome: .confirmed,
+            source: DiagnosticSourceLocation(module: "PlatformRuntime", component: "EngineRouter", function: "syncActiveEngineIdentityIfNeeded"),
+            payload: {
+                DiagnosticEventPayload(
+                    context: DiagnosticContext(providerID: activeProviderID?.rawValue, engineInstanceID: latestID, routingGeneration: expectedGen),
+                    fields: [
+                        "previousEngineID": previousID.map { .string($0.uuidString) } ?? .absent,
+                        "newEngineID": .string(latestID.uuidString)
+                    ],
+                    message: "Synced rotated active engine instance ID (gen=\(expectedGen))"
+                )
+            }
+        )
+
+        let stream = await engine.events()
+        activeEventTask = Task { [weak self] in
+            for await event in stream {
+                guard let self, !Task.isCancelled else { break }
+                await self.forwardIfActive(event, fromEngineID: latestID, expectedGen: expectedGen)
+            }
+        }
+    }
+
     // MARK: - PlaybackEngineProtocol
 
     public func prepare(sessionContext: SessionContext, deadlineSeconds: TimeInterval) async throws {
@@ -409,13 +445,13 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
             scope: .catalog(region: sessionContext.storefront),
             storefront: sessionContext.storefront
         )
-        if let currentID = activeEngineID,
-           let currentProvider = activeProviderID,
+        if let currentProvider = activeProviderID,
            currentProvider == targetProvider,
            let engine = activeEngine {
             try await engine.prepare(sessionContext: sessionContext, deadlineSeconds: deadlineSeconds)
             activeSessionID = sessionContext.sessionID
-            _ = currentID
+            let latestID = await engine.engineInstanceID
+            await syncActiveEngineIdentityIfNeeded(for: engine, latestID: latestID)
             return
         }
         let candidateID = try await prepareCandidate(target: target, sessionContext: sessionContext, deadlineSeconds: deadlineSeconds)
@@ -427,6 +463,7 @@ public actor EngineRouter: PlaybackEngineRouterProtocol, DiagnosticSnapshotProvi
             throw CoreError.engineUnavailable("没有活动的播放引擎")
         }
         let targetID = await engine.engineInstanceID
+        await syncActiveEngineIdentityIfNeeded(for: engine, latestID: targetID)
         let forwardContext = PlaybackOperationContext(
             sessionID: context.sessionID,
             engineInstanceID: targetID,

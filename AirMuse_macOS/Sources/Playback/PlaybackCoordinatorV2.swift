@@ -1403,7 +1403,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
                     if !targetProviderID.isUnknown {
                         activeEngineProviderID = targetProviderID
                     }
-                } catch CoreError.engineUnavailable {
+                } catch CoreError.engineUnavailable, CoreError.staleSession {
                     if let session = targetSession, targetGen == playbackGeneration {
                         do {
                             try await engine.prepare(sessionContext: session, deadlineSeconds: 25.0)

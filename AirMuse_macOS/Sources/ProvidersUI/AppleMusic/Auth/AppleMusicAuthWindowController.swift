@@ -129,6 +129,10 @@ open class AppleMusicAuthWindowController: NSWindowController, PlatformAuthPrese
             self?.webLoginController.cancelLogin()
             self?.accountView.dismissWebLogin()
         }
+
+        webLoginController.onUnsupportedFlow = { [weak self] message in
+            self?.accountView.showWebLoginWarning(message)
+        }
     }
 
     private func handleStartLogin() {

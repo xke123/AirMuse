@@ -789,9 +789,16 @@ public final class AppleMusicAccountContentView: NSView {
         needsLayout = true
     }
 
+    public func showWebLoginWarning(_ message: String) {
+        webWarningLabel.stringValue = "⚠️ \(message)"
+        webWarningLabel.isHidden = false
+        needsLayout = true
+    }
+
     public func dismissWebLogin() {
         embeddedWebView?.removeFromSuperview()
         embeddedWebView = nil
+        webWarningLabel.isHidden = true
         webLoginContainer.isHidden = true
         isWebLoginPresented = false
     }
@@ -974,6 +981,10 @@ open class AppleMusicAccountView: GlassPanel {
 
     public func presentWebLogin(with webView: WKWebView, warning: String? = nil) {
         bodyView.presentWebLogin(with: webView, warning: warning)
+    }
+
+    public func showWebLoginWarning(_ message: String) {
+        bodyView.showWebLoginWarning(message)
     }
 
     public func dismissWebLogin() {
