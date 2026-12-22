@@ -32,6 +32,7 @@ public final class AppLifecycleCoordinator {
     // UI Controllers
     private var playerWindowController: PlayerWindowController?
     private var libraryWindowController: LibraryWindowController?
+    private var visualizerModuleView: VisualizerModuleView?
     private var lyricsModuleView: LyricsModuleView?
     private var stageController: UnifiedStageController?
     private var logWindowController: LogWindowController?
@@ -90,11 +91,18 @@ public final class AppLifecycleCoordinator {
             youtubeMusicSessionCoordinator: root.youtubeMusicSessionCoordinator,
             youtubeMusicWebLoginController: root.youtubeMusicWebLoginController
         )
+        let visualizerView = VisualizerModuleView(frame: .zero)
         let lyricsView = LyricsModuleView(frame: .zero)
-        let stage = UnifiedStageController(playerCtrl: playerCtrl, lyricsView: lyricsView, libraryCtrl: libCtrl)
+        let stage = UnifiedStageController(
+            playerCtrl: playerCtrl,
+            lyricsView: lyricsView,
+            libraryCtrl: libCtrl,
+            visualizerView: visualizerView
+        )
 
         self.playerWindowController = playerCtrl
         self.libraryWindowController = libCtrl
+        self.visualizerModuleView = visualizerView
         self.lyricsModuleView = lyricsView
         self.stageController = stage
         self.logWindowController = logCtrl
@@ -182,6 +190,15 @@ public final class AppLifecycleCoordinator {
     public func replayLaunchIntro() {
         NSApp.activate(ignoringOtherApps: true)
         stageController?.showAndFocus(playLaunchAnimation: true)
+    }
+
+    /// Shows or hides the 4th Liquid Glass visualizer panel (Lyrics automatically adjusts between 142pt and 284pt).
+    public func setVisualizerVisible(_ visible: Bool) {
+        stageController?.setVisualizerVisible(visible)
+    }
+
+    public func toggleVisualizer() {
+        stageController?.toggleVisualizer()
     }
 
     // MARK: - Shutdown
@@ -350,6 +367,12 @@ public final class AppLifecycleCoordinator {
             }
         }
 
+        playerCtrl.onAmbientArtworkDidChange = { [weak visualizer = self.visualizerModuleView] image, key, color in
+            visualizer?.updateAmbientArtwork(image, cacheKey: key, ambientColor: color)
+        }
+        playerCtrl.onPlaybackStateDidChange = { [weak visualizer = self.visualizerModuleView] state in
+            visualizer?.updatePlaybackState(isPlaying: state.status == .playing)
+        }
         playerCtrl.onToggleLyrics = { [weak stage] in
             stage?.toggleLyrics()
         }

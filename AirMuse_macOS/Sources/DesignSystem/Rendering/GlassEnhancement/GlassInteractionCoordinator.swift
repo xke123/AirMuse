@@ -8,6 +8,24 @@ public enum LaunchIntroStyle: String, CaseIterable, Sendable {
     case directCrossfadeToIdle
 }
 
+public enum VisualizerEffectMode: String, CaseIterable, Sendable {
+    /// Dual-channel optical glass VU needles and peak floaters gliding over the album cover.
+    case opticalVU
+    /// 8-band vertical Liquid Glass mercury spectrum bars that fuse seamlessly.
+    case mercurySpectrum
+    /// 3-band (bass/mid/treble) floating glass droplets that merge and separate on beats.
+    case triBandDroplets
+    /// Disables foreground motion, keeping a clean continuous album cover window.
+    case staticCover
+}
+
+public enum VisualizerAudioSourceMode: String, CaseIterable, Sendable {
+    /// Deterministic musical beat envelope generator for permission-free debugging and tuning.
+    case simulatedBeat
+    /// Real-time Core Audio Process Tap + vDSP FFT (Phase 4 integration; falls back gracefully when unavailable).
+    case coreAudioTap
+}
+
 // MARK: - GlassInteractionCoordinator
 
 /// Coordinates global rendering preferences (`Original` vs `Enhanced`, `1×` vs `Retina 4×`, `uiScale`, frosted normal bars)
@@ -28,6 +46,11 @@ public final class GlassInteractionCoordinator {
         static let pinchModeGesture = "mlog.ui.pinchModeGesture"
         static let modeSequenceTotalDuration = "mlog.ui.modeSequenceTotalDuration"
         static let launchIntroStyle = "mlog.ui.launchIntroStyle"
+        static let visualizerPanelVisible = "mlog.ui.visualizer.visible"
+        static let visualizerEffectMode = "mlog.ui.visualizer.effectMode"
+        static let visualizerCoverBleedEnabled = "mlog.ui.visualizer.coverBleedEnabled"
+        static let visualizerCoverOpacity = "mlog.ui.visualizer.coverOpacity"
+        static let visualizerAudioSourceMode = "mlog.ui.visualizer.audioSourceMode"
     }
 
     public var renderMode: MLogRenderMode {
@@ -107,6 +130,56 @@ public final class GlassInteractionCoordinator {
         }
     }
 
+    /// Whether the 4th panel (Liquid Glass Visualizer) is visible below the Main Player.
+    public var isVisualizerPanelVisible: Bool {
+        didSet {
+            guard oldValue != isVisualizerPanelVisible else { return }
+            UserDefaults.standard.set(isVisualizerPanelVisible, forKey: Keys.visualizerPanelVisible)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Active Liquid Glass dynamic effect rendered inside the 4th panel.
+    public var visualizerEffectMode: VisualizerEffectMode {
+        didSet {
+            guard oldValue != visualizerEffectMode else { return }
+            UserDefaults.standard.set(visualizerEffectMode.rawValue, forKey: Keys.visualizerEffectMode)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Whether the album cover seamlessly bleeds from Main Player down into the 4th panel.
+    public var visualizerCoverBleedEnabled: Bool {
+        didSet {
+            guard oldValue != visualizerCoverBleedEnabled else { return }
+            UserDefaults.standard.set(visualizerCoverBleedEnabled, forKey: Keys.visualizerCoverBleedEnabled)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Opacity of the continuous album artwork backdrop inside the 4th panel (0.0 .. 1.0).
+    public var visualizerCoverOpacity: CGFloat {
+        didSet {
+            let clamped = min(max(visualizerCoverOpacity, 0.0), 1.0)
+            if abs(visualizerCoverOpacity - clamped) > 0.001 {
+                visualizerCoverOpacity = clamped
+                return
+            }
+            guard abs(oldValue - visualizerCoverOpacity) > 0.001 else { return }
+            UserDefaults.standard.set(Double(visualizerCoverOpacity), forKey: Keys.visualizerCoverOpacity)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Audio source feeding the 4th panel visualizer.
+    public var visualizerAudioSourceMode: VisualizerAudioSourceMode {
+        didSet {
+            guard oldValue != visualizerAudioSourceMode else { return }
+            UserDefaults.standard.set(visualizerAudioSourceMode.rawValue, forKey: Keys.visualizerAudioSourceMode)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
     public var isEnhancedMode: Bool {
         renderMode == .enhanced
     }
@@ -151,6 +224,39 @@ public final class GlassInteractionCoordinator {
             self.launchIntroStyle = intro
         } else {
             self.launchIntroStyle = .revealControlsThenIdle
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerPanelVisible) != nil {
+            self.isVisualizerPanelVisible = UserDefaults.standard.bool(forKey: Keys.visualizerPanelVisible)
+        } else {
+            self.isVisualizerPanelVisible = true
+        }
+
+        if let rawEffect = UserDefaults.standard.string(forKey: Keys.visualizerEffectMode),
+           let effect = VisualizerEffectMode(rawValue: rawEffect) {
+            self.visualizerEffectMode = effect
+        } else {
+            self.visualizerEffectMode = .opticalVU
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerCoverBleedEnabled) != nil {
+            self.visualizerCoverBleedEnabled = UserDefaults.standard.bool(forKey: Keys.visualizerCoverBleedEnabled)
+        } else {
+            self.visualizerCoverBleedEnabled = true
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerCoverOpacity) != nil {
+            let storedOpacity = UserDefaults.standard.double(forKey: Keys.visualizerCoverOpacity)
+            self.visualizerCoverOpacity = CGFloat(min(max(storedOpacity, 0.0), 1.0))
+        } else {
+            self.visualizerCoverOpacity = 0.35
+        }
+
+        if let rawAudio = UserDefaults.standard.string(forKey: Keys.visualizerAudioSourceMode),
+           let audio = VisualizerAudioSourceMode(rawValue: rawAudio) {
+            self.visualizerAudioSourceMode = audio
+        } else {
+            self.visualizerAudioSourceMode = .coreAudioTap
         }
     }
 }

@@ -25,6 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var frostedBarsItem: NSMenuItem?
     private var gesturesItem: NSMenuItem?
 
+    // 4th Panel (Liquid Glass Visualizer) debug submenu items
+    private var visualizerVisibleItem: NSMenuItem?
+    private var effectOpticalVUItem: NSMenuItem?
+    private var effectMercuryItem: NSMenuItem?
+    private var effectDropletsItem: NSMenuItem?
+    private var effectStaticCoverItem: NSMenuItem?
+    private var coverBleedToggleItem: NSMenuItem?
+    private var coverOpacityItems: [(percent: Int, item: NSMenuItem)] = []
+    private var audioSourceSimItem: NSMenuItem?
+    private var audioSourceTapItem: NSMenuItem?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         configureApplicationIcon()
@@ -171,6 +182,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         debugMenu.addItem(frostedBars)
         debugMenu.addItem(gestures)
 
+        debugMenu.addItem(.separator())
+
+        let visVisible = makeMenuItem(
+            title: "声景动效面板（第四面板）",
+            action: #selector(toggleVisualizerPanel)
+        )
+        self.visualizerVisibleItem = visVisible
+        debugMenu.addItem(visVisible)
+
+        let effectMenu = NSMenu(title: "Liquid Glass 动效模式")
+        effectMenu.delegate = self
+        let optVU = makeMenuItem(title: "光学 VU 表（双声道液态浮标）", action: #selector(selectEffectOpticalVU))
+        let mercury = makeMenuItem(title: "水银频谱（8段熔融液柱）", action: #selector(selectEffectMercury))
+        let droplets = makeMenuItem(title: "三频液滴共振（低/中/高频透镜）", action: #selector(selectEffectDroplets))
+        let staticCover = makeMenuItem(title: "关闭动效（仅显示连体封面）", action: #selector(selectEffectStaticCover))
+        self.effectOpticalVUItem = optVU
+        self.effectMercuryItem = mercury
+        self.effectDropletsItem = droplets
+        self.effectStaticCoverItem = staticCover
+        effectMenu.addItem(optVU)
+        effectMenu.addItem(mercury)
+        effectMenu.addItem(droplets)
+        effectMenu.addItem(staticCover)
+        let effectParent = NSMenuItem(title: "Liquid Glass 动效模式", action: nil, keyEquivalent: "")
+        effectParent.submenu = effectMenu
+        debugMenu.addItem(effectParent)
+
+        let coverMenu = NSMenu(title: "连体专辑封面透出")
+        coverMenu.delegate = self
+        let coverBleed = makeMenuItem(title: "启用跨面板连体封面", action: #selector(toggleCoverBleed))
+        self.coverBleedToggleItem = coverBleed
+        coverMenu.addItem(coverBleed)
+        coverMenu.addItem(.separator())
+        self.coverOpacityItems = []
+        for percent in stride(from: 0, through: 50, by: 5) {
+            let title: String
+            if percent == 0 {
+                title = "透出度：0%（关闭）"
+            } else if percent == 35 {
+                title = "透出度：35%（默认）"
+            } else {
+                title = "透出度：\(percent)%"
+            }
+            let opItem = makeMenuItem(title: title, action: #selector(selectCoverOpacity(_:)))
+            opItem.tag = percent
+            coverMenu.addItem(opItem)
+            self.coverOpacityItems.append((percent: percent, item: opItem))
+        }
+        let coverParent = NSMenuItem(title: "连体专辑封面透出", action: nil, keyEquivalent: "")
+        coverParent.submenu = coverMenu
+        debugMenu.addItem(coverParent)
+
+        let audioMenu = NSMenu(title: "动效音频驱动源")
+        audioMenu.delegate = self
+        let simAudio = makeMenuItem(title: "模拟节拍驱动（无需权限调试）", action: #selector(selectAudioSourceSim))
+        let tapAudio = makeMenuItem(title: "真实音频采集（Core Audio Process Tap）", action: #selector(selectAudioSourceTap))
+        self.audioSourceSimItem = simAudio
+        self.audioSourceTapItem = tapAudio
+        audioMenu.addItem(simAudio)
+        audioMenu.addItem(tapAudio)
+        let audioParent = NSMenuItem(title: "动效音频驱动源", action: nil, keyEquivalent: "")
+        audioParent.submenu = audioMenu
+        debugMenu.addItem(audioParent)
+
         let debugParentItem = NSMenuItem(
             title: isZh ? "调试" : "Debug",
             action: nil,
@@ -230,6 +305,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         renderEnhancedItem?.state = coord.renderMode == .enhanced ? .on : .off
         frostedBarsItem?.state = coord.useFrostedBarsInNormalMode ? .on : .off
         gesturesItem?.state = coord.enableTrackpadGestures ? .on : .off
+
+        let visVisible = lifecycleCoordinator?.windowStateSnapshot?.isVisualizerVisible ?? coord.isVisualizerPanelVisible
+        visualizerVisibleItem?.state = visVisible ? .on : .off
+
+        effectOpticalVUItem?.state = coord.visualizerEffectMode == .opticalVU ? .on : .off
+        effectMercuryItem?.state = coord.visualizerEffectMode == .mercurySpectrum ? .on : .off
+        effectDropletsItem?.state = coord.visualizerEffectMode == .triBandDroplets ? .on : .off
+        effectStaticCoverItem?.state = coord.visualizerEffectMode == .staticCover ? .on : .off
+
+        coverBleedToggleItem?.state = coord.visualizerCoverBleedEnabled ? .on : .off
+        for entry in coverOpacityItems {
+            let target = CGFloat(entry.percent) / 100.0
+            entry.item.state = abs(coord.visualizerCoverOpacity - target) < 0.025 ? .on : .off
+        }
+
+        audioSourceSimItem?.state = coord.visualizerAudioSourceMode == .simulatedBeat ? .on : .off
+        audioSourceTapItem?.state = coord.visualizerAudioSourceMode == .coreAudioTap ? .on : .off
     }
 
     // MARK: - Actions
@@ -300,6 +392,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleTrackpadGestures() {
         GlassInteractionCoordinator.shared.enableTrackpadGestures.toggle()
+    }
+
+    @objc private func toggleVisualizerPanel() {
+        lifecycleCoordinator?.toggleVisualizer()
+    }
+
+    @objc private func selectEffectOpticalVU() {
+        GlassInteractionCoordinator.shared.visualizerEffectMode = .opticalVU
+    }
+
+    @objc private func selectEffectMercury() {
+        GlassInteractionCoordinator.shared.visualizerEffectMode = .mercurySpectrum
+    }
+
+    @objc private func selectEffectDroplets() {
+        GlassInteractionCoordinator.shared.visualizerEffectMode = .triBandDroplets
+    }
+
+    @objc private func selectEffectStaticCover() {
+        GlassInteractionCoordinator.shared.visualizerEffectMode = .staticCover
+    }
+
+    @objc private func toggleCoverBleed() {
+        GlassInteractionCoordinator.shared.visualizerCoverBleedEnabled.toggle()
+    }
+
+    @objc private func selectCoverOpacity(_ sender: NSMenuItem) {
+        GlassInteractionCoordinator.shared.visualizerCoverOpacity = CGFloat(sender.tag) / 100.0
+    }
+
+    @objc private func selectAudioSourceSim() {
+        GlassInteractionCoordinator.shared.visualizerAudioSourceMode = .simulatedBeat
+    }
+
+    @objc private func selectAudioSourceTap() {
+        GlassInteractionCoordinator.shared.visualizerAudioSourceMode = .coreAudioTap
     }
 
     @objc private func quitApp() {

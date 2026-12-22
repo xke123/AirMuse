@@ -28,19 +28,22 @@ public struct AppWindowStateSnapshot: Sendable, Equatable {
     public let visibility: VisibilityState
     public let isLyricsVisible: Bool
     public let isLibraryVisible: Bool
+    public let isVisualizerVisible: Bool
 
     public init(
         formMode: FormMode,
         isTopMost: Bool,
         visibility: VisibilityState,
         isLyricsVisible: Bool,
-        isLibraryVisible: Bool
+        isLibraryVisible: Bool,
+        isVisualizerVisible: Bool = false
     ) {
         self.formMode = formMode
         self.isTopMost = isTopMost
         self.visibility = visibility
         self.isLyricsVisible = isLyricsVisible
         self.isLibraryVisible = isLibraryVisible
+        self.isVisualizerVisible = isVisualizerVisible
     }
 
     public static func resolveShowAction(for snapshot: AppWindowStateSnapshot) -> AppWindowShowAction {
@@ -334,6 +337,7 @@ public final class UnifiedStageController {
     public typealias Placement = StagePlacement
 
     private enum ModuleKind {
+        case visualizer
         case lyrics
         case library
     }
@@ -362,9 +366,11 @@ public final class UnifiedStageController {
     internal private(set) var activeLyricsTransitionPhase: LyricsTransitionPhase = .none
 
     private let playerCtrl: PlayerWindowController
+    private let visualizerView: VisualizerModuleView
     private let lyricsView: LyricsModuleView
     private let libraryCtrl: LibraryWindowController
 
+    private let visualizerDragHandle = ModuleTopBarDragHandle()
     private let lyricsDragHandle = ModuleTopBarDragHandle()
     private let libraryDragHandle = ModuleTopBarDragHandle()
     private let leftWidthResizeHandle = HorizontalWidthResizeHandle()
@@ -377,9 +383,11 @@ public final class UnifiedStageController {
     private var lyricsResizeStartRightEdgeX: CGFloat = 0
     private var lyricsResizeStartOriginY: CGFloat = 0
 
+    public private(set) var isVisualizerVisible: Bool
     public private(set) var isLyricsVisible: Bool = true
     public private(set) var isLibraryVisible: Bool = true
 
+    public var visualizerPlacement: Placement = .bottom
     public var lyricsPlacement: Placement = .bottom
     public var libraryPlacement: Placement = .right
 
@@ -399,6 +407,7 @@ public final class UnifiedStageController {
             }
         }
     }
+    private var customVisualizerOffset: NSPoint?
     private var customLibraryOffset: NSPoint?
     private var lyricsResizeStartOriginX: CGFloat = 0
 
@@ -423,6 +432,7 @@ public final class UnifiedStageController {
     private var isRunningMiniSequence: Bool = false
     private var restoreLibraryOnExpand: Bool = false
     private var restoreLyricsFullOnExpand: Bool = false
+    private var restoreVisualizerOnExpand: Bool = false
     private var preMiniPlayerScreenOrigin: NSPoint?
     private var suppressNextDeminiaturizeOpen: Bool = false
 
@@ -435,8 +445,10 @@ public final class UnifiedStageController {
 
     // Live presentation state in screen coordinates during active stage transitions
     private var livePlayerScreenRect: CGRect = .zero
+    private var liveVisualizerScreenRect: CGRect = .zero
     private var liveLyricsScreenRect: CGRect = .zero
     private var liveLibraryScreenRect: CGRect = .zero
+    private var liveVisualizerRevealProgress: CGFloat = 1.0
     private var liveLyricsRevealProgress: CGFloat = 1.0
     private var liveLibraryRevealProgress: CGFloat = 1.0
     private var liveModeProgress: CGFloat = 1.0
@@ -452,11 +464,15 @@ public final class UnifiedStageController {
     public init(
         playerCtrl: PlayerWindowController,
         lyricsView: LyricsModuleView,
-        libraryCtrl: LibraryWindowController
+        libraryCtrl: LibraryWindowController,
+        visualizerView: VisualizerModuleView? = nil
     ) {
         self.playerCtrl = playerCtrl
+        self.visualizerView = visualizerView ?? VisualizerModuleView(frame: .zero)
         self.lyricsView = lyricsView
         self.libraryCtrl = libraryCtrl
+        self.isVisualizerVisible = GlassInteractionCoordinator.shared.isVisualizerPanelVisible
+        self.lyricsView.isCompactHeightMode = self.isVisualizerVisible
 
         let s = GlassInteractionCoordinator.shared.uiScale
         let initialPlayerSize = playerCtrl.preferredPlayerSize(for: s)
@@ -521,10 +537,12 @@ public final class UnifiedStageController {
 
         stageRootView.addSubview(lyricsView)
         stageRootView.addSubview(lyricsTransitionOverlay, positioned: .above, relativeTo: lyricsView)
+        stageRootView.addSubview(visualizerView)
         stageRootView.addSubview(libraryCtrl.moduleView)
-        // Main player sits above dock modules so Lyrics/Library cleanly emerge from behind Main's edges
+        // Main player sits above dock modules so Visualizer/Lyrics/Library cleanly emerge from behind Main's edges
         stageRootView.addSubview(playerCtrl.playerSlotView)
 
+        visualizerView.addSubview(visualizerDragHandle, positioned: .above, relativeTo: nil)
         lyricsView.addSubview(lyricsDragHandle, positioned: .above, relativeTo: nil)
         lyricsView.addSubview(leftLyricsResizeHandle, positioned: .above, relativeTo: lyricsDragHandle)
         lyricsView.addSubview(rightLyricsResizeHandle, positioned: .above, relativeTo: lyricsDragHandle)
@@ -572,6 +590,9 @@ public final class UnifiedStageController {
         lyricsView.onMiniModeDidChange = { [weak self] in
             self?.performLyricsResizeTransition()
         }
+        visualizerView.onClose = { [weak self] in
+            self?.setVisualizerVisible(false)
+        }
         lyricsView.onClose = { [weak self] in
             self?.setLyricsVisible(false)
         }
@@ -585,6 +606,7 @@ public final class UnifiedStageController {
             self?.collapseStageAndTerminate()
         }
 
+        wireDragHandle(visualizerDragHandle, for: .visualizer)
         wireDragHandle(lyricsDragHandle, for: .lyrics)
         wireDragHandle(libraryDragHandle, for: .library)
         wireWidthResizeHandles()
@@ -723,7 +745,14 @@ public final class UnifiedStageController {
             let currentRect = self.screenRect(for: kind)
             self.dragStartOrigin = currentRect.origin
             self.liveDragScreenOrigin = currentRect.origin
-            self.dragStartedSnapped = (kind == .lyrics) ? (self.activeLyricsAnchor1x != nil) : (self.customLibraryOffset != nil)
+            switch kind {
+            case .visualizer:
+                self.dragStartedSnapped = (self.customVisualizerOffset != nil)
+            case .lyrics:
+                self.dragStartedSnapped = (self.activeLyricsAnchor1x != nil)
+            case .library:
+                self.dragStartedSnapped = (self.customLibraryOffset != nil)
+            }
             self.activeSnapResult = nil
         }
         handle.onDragChanged = { [weak self] delta in
@@ -734,7 +763,15 @@ public final class UnifiedStageController {
             )
             let s = GlassInteractionCoordinator.shared.uiScale
             let (playerSize, lyricsSize, librarySize) = self.currentModuleSizes(scale: s)
-            let movedSize = (kind == .lyrics) ? lyricsSize : librarySize
+            let movedSize: NSSize
+            switch kind {
+            case .visualizer:
+                movedSize = self.visualizerView.preferredSize(for: s)
+            case .lyrics:
+                movedSize = lyricsSize
+            case .library:
+                movedSize = librarySize
+            }
             let playerScreenRect = CGRect(origin: self.playerScreenOrigin, size: playerSize)
             let allVisible = Self.screenVisibleFrames()
             let mainScreenFrames = StageLayoutEngine.primaryScreenVisibleFrame(for: playerScreenRect, visibleFrames: allVisible).map { [$0] } ?? allVisible
@@ -742,12 +779,20 @@ public final class UnifiedStageController {
             self.liveDragScreenOrigin = clampedOrigin
 
             let otherRect: CGRect? = {
-                if kind == .lyrics && self.isLibraryVisible {
-                    return self.screenRect(for: .library)
-                } else if kind == .library && self.isLyricsVisible {
-                    return self.screenRect(for: .lyrics)
+                switch kind {
+                case .visualizer:
+                    if self.isLyricsVisible { return self.screenRect(for: .lyrics) }
+                    if self.isLibraryVisible { return self.screenRect(for: .library) }
+                    return nil
+                case .lyrics:
+                    if self.isLibraryVisible { return self.screenRect(for: .library) }
+                    if self.isVisualizerVisible && !self.playerCtrl.isMiniMode { return self.screenRect(for: .visualizer) }
+                    return nil
+                case .library:
+                    if self.isLyricsVisible { return self.screenRect(for: .lyrics) }
+                    if self.isVisualizerVisible && !self.playerCtrl.isMiniMode { return self.screenRect(for: .visualizer) }
+                    return nil
                 }
-                return nil
             }()
 
             let snap = StageLayoutEngine.computeSnap(
@@ -795,7 +840,8 @@ public final class UnifiedStageController {
             isTopMost: isTopMost,
             visibility: visibility,
             isLyricsVisible: isLyricsVisible,
-            isLibraryVisible: isLibraryVisible
+            isLibraryVisible: isLibraryVisible,
+            isVisualizerVisible: isVisualizerVisible && !isMini
         )
     }
 
@@ -850,6 +896,12 @@ public final class UnifiedStageController {
             return
         }
 
+        if isVisualizerVisible {
+            visualizerView.isHidden = true
+            visualizerView.clearScrollPresentation()
+            liveVisualizerRevealProgress = 0.0
+            liveVisualizerScreenRect = .zero
+        }
         if isLyricsVisible {
             lyricsView.isHidden = true
             lyricsView.clearScrollPresentation()
@@ -880,15 +932,16 @@ public final class UnifiedStageController {
     }
 
     /// Stage 2 of launch (after Main finishes expanding):
-    /// - Lyrics: two glass bars slide down out of Main's bottom edge, then bottom bar unrolls downward.
+    /// - Visualizer / Lyrics: two glass bars slide down out of Main's bottom edge, then bottom bar unrolls downward.
     /// - Library: collapsed two glass bars slide left-to-right out of Main's right edge, then bottom bar unrolls downward.
     private func playPostMainDockAppear() {
+        let showVisualizer = isVisualizerVisible && !playerCtrl.isMiniMode
         let showLyrics = isLyricsVisible
         let showLibrary = isLibraryVisible
         let s = GlassInteractionCoordinator.shared.uiScale
         let targetLayout = computeTargetLayout(scale: s)
 
-        guard showLyrics || showLibrary else {
+        guard showVisualizer || showLyrics || showLibrary else {
             commitFinalLayout(targetLayout, targetMini: playerCtrl.isMiniMode)
             return
         }
@@ -917,6 +970,13 @@ public final class UnifiedStageController {
         livePlayerScreenRect = playerLocal.offsetBy(dx: host.minX, dy: host.minY)
 
         let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        if showVisualizer {
+            visualizerView.isHidden = false
+            visualizerView.frame = targetLayout.visualizerFrame
+            visualizerView.layoutSubtreeIfNeeded()
+            visualizerView.refreshGlass()
+            visualizerDragHandle.frame = NSRect(x: 0, y: targetLayout.visualizerFrame.height - capH, width: targetLayout.visualizerFrame.width, height: capH)
+        }
         if showLyrics {
             lyricsView.isHidden = false
             lyricsView.frame = targetLayout.lyricsFrame
@@ -932,17 +992,44 @@ public final class UnifiedStageController {
             libraryDragHandle.frame = NSRect(x: 0, y: targetLayout.libraryFrame.height - capH, width: targetLayout.libraryFrame.width, height: capH)
         }
 
+        let visualizerDur = MotionTokens.Duration.lyricsResize
+        let lyricsStagger: TimeInterval = showVisualizer ? 0.03 : 0.0
         let lyricsDur = MotionTokens.Duration.lyricsResize
-        let libraryStagger: TimeInterval = showLyrics ? 0.04 : 0.0
+        let libraryStagger: TimeInterval = (showVisualizer || showLyrics) ? 0.04 : 0.0
         let libraryDur = MotionTokens.Duration.libraryReveal
-        let totalDur = max(showLyrics ? lyricsDur : 0.0, showLibrary ? (libraryStagger + libraryDur) : 0.0)
+        let totalDur = max(
+            showVisualizer ? visualizerDur : 0.0,
+            max(showLyrics ? (lyricsStagger + lyricsDur) : 0.0, showLibrary ? (libraryStagger + libraryDur) : 0.0)
+        )
 
         let applyStep: (TimeInterval) -> Void = { [weak self] elapsed in
             guard let self else { return }
             var hits: [NSRect] = [playerLocal]
 
+            if showVisualizer {
+                let pVis = CGFloat(min(1.0, max(0.0, elapsed / max(0.01, visualizerDur))))
+                self.liveVisualizerRevealProgress = pVis
+                let exposed = Self.applyScrollRevealStep(
+                    kind: .visualizer,
+                    moduleView: self.visualizerView,
+                    contentAlphaView: self.visualizerView.contentContainerView,
+                    dragHandle: self.visualizerDragHandle,
+                    applyScroll: { top, bot, alpha, outer in
+                        self.visualizerView.applyScrollPresentation(topBarFrame: top, bottomBarFrame: bot, barAlpha: alpha, outerClipRect: outer)
+                    },
+                    localFullFrame: targetLayout.visualizerFrame,
+                    localPlayerFrame: playerLocal,
+                    placement: self.visualizerPlacement,
+                    progress: pVis,
+                    uiScale: s
+                )
+                self.liveVisualizerScreenRect = exposed.offsetBy(dx: host.minX, dy: host.minY)
+                if pVis > 0.02 { hits.append(exposed) }
+            }
+
             if showLyrics {
-                let pLyr = CGFloat(min(1.0, max(0.0, elapsed / max(0.01, lyricsDur))))
+                let lyrElapsed = max(0.0, elapsed - lyricsStagger)
+                let pLyr = CGFloat(min(1.0, max(0.0, lyrElapsed / max(0.01, lyricsDur))))
                 self.liveLyricsRevealProgress = pLyr
                 let exposed = Self.applyScrollRevealStep(
                     kind: .lyrics,
@@ -953,7 +1040,7 @@ public final class UnifiedStageController {
                         self.lyricsView.applyScrollPresentation(topBarFrame: top, bottomBarFrame: bot, barAlpha: alpha, outerClipRect: outer)
                     },
                     localFullFrame: targetLayout.lyricsFrame,
-                    localPlayerFrame: playerLocal,
+                    localPlayerFrame: showVisualizer ? targetLayout.visualizerFrame : playerLocal,
                     placement: self.lyricsPlacement,
                     progress: pLyr,
                     uiScale: s
@@ -999,6 +1086,7 @@ public final class UnifiedStageController {
                 if MotionCoordinator.shared.complete(ticket) {
                     self.stageTicket = nil
                     self.stageDriverSubID = nil
+                    self.visualizerView.clearScrollPresentation()
                     self.lyricsView.clearScrollPresentation()
                     self.libraryCtrl.moduleView.clearScrollPresentation()
                     self.commitFinalLayout(targetLayout, targetMini: self.playerCtrl.isMiniMode)
@@ -1034,9 +1122,10 @@ public final class UnifiedStageController {
         isCollapsingForAction = true
         playerCtrl.playerView.cancelScrollIntro()
 
+        let hadVisualizer = isVisualizerVisible && !playerCtrl.isMiniMode
         let hadLyrics = isLyricsVisible
         let hadLibrary = isLibraryVisible
-        guard hadLyrics || hadLibrary else {
+        guard hadVisualizer || hadLyrics || hadLibrary else {
             playerCtrl.playScrollCollapseIfEligible { [weak self] _ in
                 self?.isCollapsingForAction = false
                 completion()
@@ -1063,6 +1152,22 @@ public final class UnifiedStageController {
             elapsed += dt
             let raw = min(1.0, elapsed / dur)
             let p = CGFloat(1.0 - raw)
+            if hadVisualizer {
+                _ = Self.applyScrollRevealStep(
+                    kind: .visualizer,
+                    moduleView: self.visualizerView,
+                    contentAlphaView: self.visualizerView.contentContainerView,
+                    dragHandle: self.visualizerDragHandle,
+                    applyScroll: { top, bot, alpha, outer in
+                        self.visualizerView.applyScrollPresentation(topBarFrame: top, bottomBarFrame: bot, barAlpha: alpha, outerClipRect: outer)
+                    },
+                    localFullFrame: fullLayout.visualizerFrame,
+                    localPlayerFrame: playerLocal,
+                    placement: self.visualizerPlacement,
+                    progress: p,
+                    uiScale: s
+                )
+            }
             if hadLyrics {
                 _ = Self.applyScrollRevealStep(
                     kind: .lyrics,
@@ -1073,7 +1178,7 @@ public final class UnifiedStageController {
                         self.lyricsView.applyScrollPresentation(topBarFrame: top, bottomBarFrame: bot, barAlpha: alpha, outerClipRect: outer)
                     },
                     localFullFrame: fullLayout.lyricsFrame,
-                    localPlayerFrame: playerLocal,
+                    localPlayerFrame: hadVisualizer ? fullLayout.visualizerFrame : playerLocal,
                     placement: self.lyricsPlacement,
                     progress: p,
                     uiScale: s
@@ -1100,6 +1205,8 @@ public final class UnifiedStageController {
                 if MotionCoordinator.shared.complete(ticket) {
                     self.stageTicket = nil
                     self.stageDriverSubID = nil
+                    self.visualizerView.isHidden = true
+                    self.visualizerView.clearScrollPresentation()
                     self.lyricsView.isHidden = true
                     self.lyricsView.clearScrollPresentation()
                     self.libraryCtrl.moduleView.isHidden = true
@@ -1141,8 +1248,10 @@ public final class UnifiedStageController {
         isRunningMiniSequence = true
 
         let shouldHideLib = isLibraryVisible
+        let shouldHideVis = isVisualizerVisible
         let shouldShrinkLyrics = isLyricsVisible && !lyricsView.isMiniLyricsMode
         if shouldHideLib { restoreLibraryOnExpand = true }
+        if shouldHideVis { restoreVisualizerOnExpand = true }
         if shouldShrinkLyrics { restoreLyricsFullOnExpand = true }
 
         if MotionCoordinator.shared.isReduceMotionEnabled {
@@ -1150,6 +1259,10 @@ public final class UnifiedStageController {
             if shouldHideLib {
                 isLibraryVisible = false
                 customLibraryOffset = nil
+            }
+            if shouldHideVis {
+                isVisualizerVisible = false
+                lyricsView.isCompactHeightMode = false
             }
             playerCtrl.setMiniModeStateForChoreography(true)
             if shouldShrinkLyrics {
@@ -1177,6 +1290,11 @@ public final class UnifiedStageController {
 
         let step2MorphMain: @MainActor () -> Void = { [weak self] in
             guard let self, self.modeSequenceGeneration == expectedGen else { return }
+            if shouldHideVis {
+                self.isVisualizerVisible = false
+                self.visualizerView.isHidden = true
+                self.lyricsView.isCompactHeightMode = false
+            }
             if !self.playerCtrl.isMiniMode {
                 let keepLyrics = self.isLyricsVisible && !self.lyricsView.isMiniLyricsMode
                 self.playerCtrl.setMiniModeStateForChoreography(true)
@@ -1209,11 +1327,17 @@ public final class UnifiedStageController {
 
         let shouldExpandLyrics = isLyricsVisible && restoreLyricsFullOnExpand && lyricsView.isMiniLyricsMode
         let shouldShowLib = restoreLibraryOnExpand && !isLibraryVisible
+        let shouldShowVis = restoreVisualizerOnExpand && GlassInteractionCoordinator.shared.isVisualizerPanelVisible
 
         if MotionCoordinator.shared.isReduceMotionEnabled {
             cancelAllStageAnimations()
             restoreLyricsFullOnExpand = false
             restoreLibraryOnExpand = false
+            restoreVisualizerOnExpand = false
+            if shouldShowVis {
+                isVisualizerVisible = true
+                lyricsView.isCompactHeightMode = true
+            }
             if shouldExpandLyrics {
                 lyricsView.setMiniLyricsModeState(false)
             }
@@ -1253,6 +1377,11 @@ public final class UnifiedStageController {
 
         let step2ExpandLyrics: @MainActor () -> Void = { [weak self] in
             guard let self, self.modeSequenceGeneration == expectedGen else { return }
+            if shouldShowVis {
+                self.isVisualizerVisible = true
+                self.lyricsView.isCompactHeightMode = true
+                self.restoreVisualizerOnExpand = false
+            }
             if shouldExpandLyrics {
                 self.lyricsView.setMiniLyricsModeState(false)
                 self.performLyricsResizeTransition(duration: stepDur) { [weak self] committed in
@@ -1262,6 +1391,7 @@ public final class UnifiedStageController {
                 }
             } else {
                 self.restoreLyricsFullOnExpand = false
+                if shouldShowVis { self.relayoutStage() }
                 step3ExpandLibrary()
             }
         }
@@ -1275,6 +1405,32 @@ public final class UnifiedStageController {
         } else {
             step2ExpandLyrics()
         }
+    }
+
+    public func toggleVisualizer() {
+        setVisualizerVisible(!isVisualizerVisible)
+    }
+
+    public func setVisualizerVisible(_ visible: Bool) {
+        modeSequenceGeneration &+= 1
+        isRunningMiniSequence = false
+        restoreVisualizerOnExpand = false
+        isLaunchSequencePendingDockAppear = false
+        playerCtrl.playerView.cancelScrollIntro()
+
+        if GlassInteractionCoordinator.shared.isVisualizerPanelVisible != visible {
+            GlassInteractionCoordinator.shared.isVisualizerPanelVisible = visible
+        }
+        guard isVisualizerVisible != visible || lyricsView.isCompactHeightMode != (visible && !playerCtrl.isMiniMode) else {
+            return
+        }
+        cancelAllStageAnimations()
+        isVisualizerVisible = visible
+        if !visible {
+            customVisualizerOffset = nil
+        }
+        lyricsView.isCompactHeightMode = visible && !playerCtrl.isMiniMode
+        relayoutStage()
     }
 
     public func toggleLyrics() {
@@ -1367,9 +1523,18 @@ public final class UnifiedStageController {
 
     private func screenRect(for kind: ModuleKind) -> NSRect {
         if stageTicket != nil {
-            return (kind == .lyrics) ? liveLyricsScreenRect : liveLibraryScreenRect
+            switch kind {
+            case .visualizer: return liveVisualizerScreenRect
+            case .lyrics: return liveLyricsScreenRect
+            case .library: return liveLibraryScreenRect
+            }
         }
-        let view: NSView = (kind == .lyrics) ? lyricsView : libraryCtrl.moduleView
+        let view: NSView
+        switch kind {
+        case .visualizer: view = visualizerView
+        case .lyrics: view = lyricsView
+        case .library: view = libraryCtrl.moduleView
+        }
         let f = view.frame
         return NSRect(
             x: hostWindow.frame.minX + f.minX,
@@ -1455,6 +1620,9 @@ public final class UnifiedStageController {
         let targetHost = targetLayout.hostFrame
         let startPlayerScreen = startLayout.playerFrame.offsetBy(dx: startHost.minX, dy: startHost.minY)
         let targetPlayerScreen = targetLayout.playerFrame.offsetBy(dx: targetHost.minX, dy: targetHost.minY)
+        let showVisualizerInTarget = isVisualizerVisible && !targetMini
+        let startVisualizerScreen = startLayout.visualizerFrame.offsetBy(dx: startHost.minX, dy: startHost.minY)
+        let targetVisualizerScreen = targetLayout.visualizerFrame.offsetBy(dx: targetHost.minX, dy: targetHost.minY)
         let startLyricsScreen = startLayout.lyricsFrame.offsetBy(dx: startHost.minX, dy: startHost.minY)
         let targetLyricsScreen = (keepLyricsStationary && isLyricsVisible)
             ? startLyricsScreen
@@ -1472,14 +1640,19 @@ public final class UnifiedStageController {
         }
         stageRootView.frame = NSRect(origin: .zero, size: envelope.size)
         isAdjustingFrame = false
+        if !showVisualizerInTarget {
+            visualizerView.isHidden = true
+        }
 
         let applyMorphStep: (CGFloat) -> Void = { [weak self] t in
             guard let self else { return }
             let curPlayer = Self.lerpRect(startPlayerScreen, targetPlayerScreen, t: t)
+            let curVis = showVisualizerInTarget ? Self.lerpRect(startVisualizerScreen, targetVisualizerScreen, t: t) : .zero
             let curLyrics = self.isLyricsVisible ? Self.lerpRect(startLyricsScreen, targetLyricsScreen, t: t) : .zero
             let curLibrary = self.isLibraryVisible ? Self.lerpRect(startLibraryScreen, targetLibraryScreen, t: t) : .zero
 
             self.livePlayerScreenRect = curPlayer
+            self.liveVisualizerScreenRect = curVis
             self.liveLyricsScreenRect = curLyrics
             self.liveLibraryScreenRect = curLibrary
             self.liveModeProgress = t
@@ -1490,6 +1663,16 @@ public final class UnifiedStageController {
             Self.applyModuleShadow(to: self.playerCtrl.playerSlotView, bounds: NSRect(origin: .zero, size: localPlayer.size), cornerRadius: pCorner)
 
             var hitFrames: [NSRect] = [localPlayer]
+            if showVisualizerInTarget {
+                let localVis = curVis.offsetBy(dx: -envelope.minX, dy: -envelope.minY)
+                self.visualizerView.isHidden = false
+                let sizeChanged = self.visualizerView.frame.size != localVis.size
+                self.visualizerView.frame = localVis
+                if sizeChanged { self.visualizerView.needsLayout = true }
+                let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+                self.visualizerDragHandle.frame = NSRect(x: 0, y: localVis.height - capH, width: localVis.width, height: capH)
+                hitFrames.append(localVis)
+            }
             if self.isLyricsVisible {
                 let localLyrics = curLyrics.offsetBy(dx: -envelope.minX, dy: -envelope.minY)
                 self.lyricsView.isHidden = false
@@ -1620,6 +1803,17 @@ public final class UnifiedStageController {
         let targetPlayerLocal = targetLayout.playerFrame.offsetBy(dx: targetHost.minX - envelope.minX, dy: targetHost.minY - envelope.minY)
         playerCtrl.finalizeMorphState(isMini: playerCtrl.isMiniMode, slotFrame: targetPlayerLocal)
         livePlayerScreenRect = targetLayout.playerFrame.offsetBy(dx: targetHost.minX, dy: targetHost.minY)
+
+        if kind != .visualizer && isVisualizerVisible && !playerCtrl.isMiniMode {
+            let visLocal = targetLayout.visualizerFrame.offsetBy(dx: targetHost.minX - envelope.minX, dy: targetHost.minY - envelope.minY)
+            visualizerView.isHidden = false
+            visualizerView.clearScrollPresentation()
+            visualizerView.contentContainerView.alphaValue = 1.0
+            visualizerView.frame = visLocal
+            visualizerDragHandle.frame = NSRect(x: 0, y: visLocal.height - capH, width: visLocal.width, height: capH)
+            liveVisualizerScreenRect = targetLayout.visualizerFrame.offsetBy(dx: targetHost.minX, dy: targetHost.minY)
+            liveVisualizerRevealProgress = 1.0
+        }
 
         if kind == .library && isLyricsVisible {
             let lyrLocal = targetLayout.lyricsFrame.offsetBy(dx: targetHost.minX - envelope.minX, dy: targetHost.minY - envelope.minY)
@@ -1761,6 +1955,13 @@ public final class UnifiedStageController {
         let cornerR = OriginalDesignTokens.BaseMetrics.glassCornerRadius * s
 
         var baseHits: [NSRect] = [playerLocal]
+        if isVisualizerVisible && !playerCtrl.isMiniMode {
+            let visLocal = targetLayout.visualizerFrame.offsetBy(dx: targetHost.minX - envelope.minX, dy: targetHost.minY - envelope.minY)
+            visualizerView.isHidden = false
+            visualizerView.frame = visLocal
+            visualizerDragHandle.frame = NSRect(x: 0, y: visLocal.height - capH, width: visLocal.width, height: capH)
+            baseHits.append(visLocal)
+        }
         if isLibraryVisible {
             let libLocal = targetLayout.libraryFrame.offsetBy(dx: targetHost.minX - envelope.minX, dy: targetHost.minY - envelope.minY)
             libraryCtrl.moduleView.frame = libLocal
@@ -1900,12 +2101,28 @@ public final class UnifiedStageController {
     private func snapDroppedModule(_ kind: ModuleKind, droppedOrigin: NSPoint, precomputedSnap: StageSnapResult? = nil) {
         let s = GlassInteractionCoordinator.shared.uiScale
         let (playerSize, lyricsSize, librarySize) = currentModuleSizes(scale: s)
-        let movedSize = (kind == .lyrics) ? lyricsSize : librarySize
+        let movedSize: NSSize
+        switch kind {
+        case .visualizer: movedSize = visualizerView.preferredSize(for: s)
+        case .lyrics: movedSize = lyricsSize
+        case .library: movedSize = librarySize
+        }
         let playerScreenRect = NSRect(origin: playerScreenOrigin, size: playerSize)
         let otherRect: CGRect? = {
-            if kind == .lyrics && isLibraryVisible { return screenRect(for: .library) }
-            if kind == .library && isLyricsVisible { return screenRect(for: .lyrics) }
-            return nil
+            switch kind {
+            case .visualizer:
+                if isLyricsVisible { return screenRect(for: .lyrics) }
+                if isLibraryVisible { return screenRect(for: .library) }
+                return nil
+            case .lyrics:
+                if isLibraryVisible { return screenRect(for: .library) }
+                if isVisualizerVisible && !playerCtrl.isMiniMode { return screenRect(for: .visualizer) }
+                return nil
+            case .library:
+                if isLyricsVisible { return screenRect(for: .lyrics) }
+                if isVisualizerVisible && !playerCtrl.isMiniMode { return screenRect(for: .visualizer) }
+                return nil
+            }
         }()
 
         let allVisible = Self.screenVisibleFrames()
@@ -1921,7 +2138,10 @@ public final class UnifiedStageController {
         )
 
         if snap.didSnap, let offset = snap.snappedOffset {
-            if kind == .lyrics {
+            switch kind {
+            case .visualizer:
+                customVisualizerOffset = offset
+            case .lyrics:
                 let snappedRect = snap.targetScreenRect ?? NSRect(
                     x: playerScreenRect.minX + offset.x,
                     y: playerScreenRect.minY + offset.y,
@@ -1931,7 +2151,7 @@ public final class UnifiedStageController {
                 activeLyricsAnchor1x = LyricsRelativeAnchor.capture(lyricsRect: snappedRect, relativeTo: playerScreenRect)
                     .scaled(by: 1.0 / max(0.5, s))
                 saveLyricsRelativeOffset()
-            } else {
+            case .library:
                 customLibraryOffset = offset
             }
             // M12: Trigger alignment haptic at most once per completed snap
@@ -1939,9 +2159,15 @@ public final class UnifiedStageController {
         }
 
         let targetLayout = computeTargetLayout(scale: s)
+        let targetLocalFrame: CGRect
+        switch kind {
+        case .visualizer: targetLocalFrame = targetLayout.visualizerFrame
+        case .lyrics: targetLocalFrame = targetLayout.lyricsFrame
+        case .library: targetLocalFrame = targetLayout.libraryFrame
+        }
         let targetScreenOrigin = CGPoint(
-            x: targetLayout.hostFrame.minX + (kind == .lyrics ? targetLayout.lyricsFrame.minX : targetLayout.libraryFrame.minX),
-            y: targetLayout.hostFrame.minY + (kind == .lyrics ? targetLayout.lyricsFrame.minY : targetLayout.libraryFrame.minY)
+            x: targetLayout.hostFrame.minX + targetLocalFrame.minX,
+            y: targetLayout.hostFrame.minY + targetLocalFrame.minY
         )
 
         if MotionCoordinator.shared.isReduceMotionEnabled || hypot(targetScreenOrigin.x - droppedOrigin.x, targetScreenOrigin.y - droppedOrigin.y) < 1.0 {
@@ -2014,7 +2240,13 @@ public final class UnifiedStageController {
     }
 
     private func computeTargetLayout(scale s: CGFloat) -> StageLayoutOutput {
+        let showVisualizer = isVisualizerVisible && !playerCtrl.isMiniMode
+        lyricsView.isCompactHeightMode = showVisualizer
         let (playerSize, lyricsSize, librarySize) = currentModuleSizes(scale: s)
+        let visualizerSize = visualizerView.preferredSize(for: s)
+        let dragVisualizerOrigin = (activeDragModule == .visualizer)
+            ? liveDragScreenOrigin
+            : (activeSnapModule == .visualizer ? liveSnapScreenOrigin : nil)
         let dragLyricsOrigin = (activeDragModule == .lyrics)
             ? liveDragScreenOrigin
             : (activeSnapModule == .lyrics ? liveSnapScreenOrigin : nil)
@@ -2035,22 +2267,31 @@ public final class UnifiedStageController {
             customLyricsAnchor: activeLyricsAnchor1x?.scaled(by: s),
             customLibraryOffset: customLibraryOffset,
             activeDragLyricsOrigin: dragLyricsOrigin,
-            activeDragLibraryOrigin: dragLibraryOrigin
+            activeDragLibraryOrigin: dragLibraryOrigin,
+            visualizerSize: visualizerSize,
+            isVisualizerVisible: showVisualizer,
+            visualizerPlacement: visualizerPlacement,
+            customVisualizerOffset: customVisualizerOffset,
+            activeDragVisualizerOrigin: dragVisualizerOrigin
         )
         return StageLayoutEngine.solve(input)
     }
 
     private func currentPresentationLayout(scale s: CGFloat) -> StageLayoutOutput {
         if stageTicket != nil {
+            let includeVisualizer = ((isVisualizerVisible && !playerCtrl.isMiniMode) || liveVisualizerRevealProgress > 0.005) && liveVisualizerScreenRect != .zero
             let includeLyrics = (isLyricsVisible || liveLyricsRevealProgress > 0.005) && liveLyricsScreenRect != .zero
             let includeLibrary = (isLibraryVisible || liveLibraryRevealProgress > 0.005) && liveLibraryScreenRect != .zero
             let host = livePlayerScreenRect
+                .union(includeVisualizer ? liveVisualizerScreenRect : livePlayerScreenRect)
                 .union(includeLyrics ? liveLyricsScreenRect : livePlayerScreenRect)
                 .union(includeLibrary ? liveLibraryScreenRect : livePlayerScreenRect)
             let pLocal = livePlayerScreenRect.offsetBy(dx: -host.minX, dy: -host.minY)
+            let vLocal = includeVisualizer ? liveVisualizerScreenRect.offsetBy(dx: -host.minX, dy: -host.minY) : .zero
             let lLocal = includeLyrics ? liveLyricsScreenRect.offsetBy(dx: -host.minX, dy: -host.minY) : .zero
             let libLocal = includeLibrary ? liveLibraryScreenRect.offsetBy(dx: -host.minX, dy: -host.minY) : .zero
             var hits: [CGRect] = [pLocal]
+            if vLocal != .zero { hits.append(vLocal) }
             if lLocal != .zero { hits.append(lLocal) }
             if libLocal != .zero { hits.append(libLocal) }
             return StageLayoutOutput(
@@ -2058,15 +2299,18 @@ public final class UnifiedStageController {
                 playerFrame: pLocal,
                 lyricsFrame: lLocal,
                 libraryFrame: libLocal,
-                interactiveHitFrames: hits
+                interactiveHitFrames: hits,
+                visualizerFrame: vLocal
             )
         }
         let pLocal = playerCtrl.playerSlotView.frame
         if pLocal.width > 1.0 && pLocal.height > 1.0 {
             let host = hostWindow.frame
+            let vLocal = (isVisualizerVisible && !playerCtrl.isMiniMode && !visualizerView.isHidden && visualizerView.frame.width > 1.0) ? visualizerView.frame : .zero
             let lLocal = (isLyricsVisible && !lyricsView.isHidden && lyricsView.frame.width > 1.0) ? lyricsView.frame : .zero
             let libLocal = (isLibraryVisible && !libraryCtrl.moduleView.isHidden && libraryCtrl.moduleView.frame.width > 1.0) ? libraryCtrl.moduleView.frame : .zero
             var hits: [CGRect] = [pLocal]
+            if vLocal != .zero { hits.append(vLocal) }
             if lLocal != .zero { hits.append(lLocal) }
             if libLocal != .zero { hits.append(libLocal) }
             return StageLayoutOutput(
@@ -2074,7 +2318,8 @@ public final class UnifiedStageController {
                 playerFrame: pLocal,
                 lyricsFrame: lLocal,
                 libraryFrame: libLocal,
-                interactiveHitFrames: hits
+                interactiveHitFrames: hits,
+                visualizerFrame: vLocal
             )
         }
         return computeTargetLayout(scale: s)
@@ -2100,6 +2345,8 @@ public final class UnifiedStageController {
     ) {
         let s = GlassInteractionCoordinator.shared.uiScale
         let capH = OriginalDesignTokens.BaseMetrics.glassCapHeight * s
+        let showVisualizer = isVisualizerVisible && !targetMini
+        lyricsView.isCompactHeightMode = showVisualizer
 
         let resolvedOutput: StageLayoutOutput
         if let overrideRect = overrideLyricsScreenRect, isLyricsVisible {
@@ -2107,16 +2354,19 @@ public final class UnifiedStageController {
             let dx = output.hostFrame.minX - finalHost.minX
             let dy = output.hostFrame.minY - finalHost.minY
             let pFrame = output.playerFrame.offsetBy(dx: dx, dy: dy)
+            let vFrame = showVisualizer ? output.visualizerFrame.offsetBy(dx: dx, dy: dy) : .zero
             let lFrame = overrideRect.offsetBy(dx: -finalHost.minX, dy: -finalHost.minY)
             let libFrame = isLibraryVisible ? output.libraryFrame.offsetBy(dx: dx, dy: dy) : .zero
             var hits: [CGRect] = [pFrame, lFrame]
+            if showVisualizer { hits.append(vFrame) }
             if isLibraryVisible { hits.append(libFrame) }
             resolvedOutput = StageLayoutOutput(
                 hostFrame: finalHost,
                 playerFrame: pFrame,
                 lyricsFrame: lFrame,
                 libraryFrame: libFrame,
-                interactiveHitFrames: hits
+                interactiveHitFrames: hits,
+                visualizerFrame: vFrame
             )
         } else {
             resolvedOutput = output
@@ -2136,6 +2386,26 @@ public final class UnifiedStageController {
         rightWidthResizeHandle.isHidden = !targetMini
         leftWidthResizeHandle.frame = NSRect(x: 0, y: 0, width: edgeW, height: resolvedOutput.playerFrame.height)
         rightWidthResizeHandle.frame = NSRect(x: max(0, resolvedOutput.playerFrame.width - edgeW), y: 0, width: edgeW, height: resolvedOutput.playerFrame.height)
+
+        let wasVisualizerHidden = visualizerView.isHidden
+        visualizerView.isHidden = !showVisualizer
+        visualizerView.layer?.mask = nil
+        visualizerView.contentContainerView.alphaValue = 1.0
+        if showVisualizer {
+            let sizeChanged = visualizerView.frame.size != resolvedOutput.visualizerFrame.size
+            visualizerView.frame = resolvedOutput.visualizerFrame
+            if sizeChanged || wasVisualizerHidden {
+                visualizerView.needsLayout = true
+            }
+            Self.applyModuleShadow(to: visualizerView, bounds: NSRect(origin: .zero, size: resolvedOutput.visualizerFrame.size), cornerRadius: OriginalDesignTokens.BaseMetrics.glassCornerRadius * s)
+            visualizerDragHandle.frame = NSRect(x: 0, y: resolvedOutput.visualizerFrame.height - capH, width: resolvedOutput.visualizerFrame.width, height: capH)
+            let isDockedBelowPlayer = abs(resolvedOutput.visualizerFrame.minX - resolvedOutput.playerFrame.minX) <= 2.0
+                && abs(resolvedOutput.visualizerFrame.maxY - resolvedOutput.playerFrame.minY) <= 2.0
+            visualizerView.updateContinuousCoverContext(
+                isDockedBelowPlayer: isDockedBelowPlayer,
+                playerHeight: resolvedOutput.playerFrame.height
+            )
+        }
 
         let wasLyricsHidden = lyricsView.isHidden
         lyricsView.isHidden = !isLyricsVisible
@@ -2177,8 +2447,10 @@ public final class UnifiedStageController {
         Self.applyModuleShadow(to: playerCtrl.playerSlotView, bounds: NSRect(origin: .zero, size: resolvedOutput.playerFrame.size), cornerRadius: pCorner)
 
         livePlayerScreenRect = resolvedOutput.playerFrame.offsetBy(dx: resolvedOutput.hostFrame.minX, dy: resolvedOutput.hostFrame.minY)
+        liveVisualizerScreenRect = showVisualizer ? resolvedOutput.visualizerFrame.offsetBy(dx: resolvedOutput.hostFrame.minX, dy: resolvedOutput.hostFrame.minY) : .zero
         liveLyricsScreenRect = isLyricsVisible ? resolvedOutput.lyricsFrame.offsetBy(dx: resolvedOutput.hostFrame.minX, dy: resolvedOutput.hostFrame.minY) : .zero
         liveLibraryScreenRect = isLibraryVisible ? resolvedOutput.libraryFrame.offsetBy(dx: resolvedOutput.hostFrame.minX, dy: resolvedOutput.hostFrame.minY) : .zero
+        liveVisualizerRevealProgress = showVisualizer ? 1.0 : 0.0
         liveLyricsRevealProgress = isLyricsVisible ? 1.0 : 0.0
         liveLibraryRevealProgress = isLibraryVisible ? 1.0 : 0.0
         liveModeProgress = 1.0
@@ -2213,10 +2485,13 @@ public final class UnifiedStageController {
         stopStageDriver()
         lyricsTransitionOverlay.hideOverlay()
         activeLyricsTransitionPhase = .none
+        visualizerView.layer?.mask = nil
+        visualizerView.clearScrollPresentation()
         lyricsView.layer?.mask = nil
         lyricsView.clearScrollPresentation()
         lyricsView.setTransitionPresentationMode(mini: nil, pauseMarquee: false)
         libraryCtrl.moduleView.clearScrollPresentation()
+        visualizerView.contentContainerView.alphaValue = 1.0
         lyricsView.contentContainerView.alphaValue = 1.0
         libraryCtrl.contentContainerView.alphaValue = 1.0
     }
@@ -2290,6 +2565,10 @@ public final class UnifiedStageController {
 
     @objc private func handleScaleOrModeChange() {
         cancelAllStageAnimations()
+        if !playerCtrl.isMiniMode {
+            isVisualizerVisible = GlassInteractionCoordinator.shared.isVisualizerPanelVisible
+            lyricsView.isCompactHeightMode = isVisualizerVisible
+        }
         let s = GlassInteractionCoordinator.shared.uiScale
         let newSize = playerCtrl.preferredPlayerSize(for: s)
         playerScreenOrigin = StageLayoutEngine.anchoredOriginForHeightChange(
@@ -2299,6 +2578,7 @@ public final class UnifiedStageController {
             visibleFrames: Self.screenVisibleFrames()
         )
         lastPlayerHeight = newSize.height
+        customVisualizerOffset = nil
         customLibraryOffset = nil
         relayoutStage()
         hostWindow.refreshMenuStates()

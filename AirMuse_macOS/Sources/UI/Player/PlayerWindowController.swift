@@ -33,6 +33,8 @@ open class PlayerWindowController: NSWindowController {
     public var onModeDidTransition: (() -> Void)?
     public var onTopMostDidChange: (() -> Void)?
     public var onSelectPlatform: ((ProviderID) -> Void)?
+    public var onAmbientArtworkDidChange: ((CGImage?, String, NSColor?) -> Void)?
+    public var onPlaybackStateDidChange: ((PlaybackState) -> Void)?
 
     private let coordinator: PlaybackCoordinatorV2
     private let store: PlaybackStore
@@ -228,6 +230,9 @@ open class PlayerWindowController: NSWindowController {
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击 [\(providerID.rawValue)] 平台切换")
             self?.onSelectPlatform?(providerID)
         }
+        playerView.onAmbientArtworkDidChange = { [weak self] image, key, color in
+            self?.onAmbientArtworkDidChange?(image, key, color)
+        }
 
         miniPlayerView.onPlayPause = { [weak self] in
             self?.executeCommand(action: "play_pause", location: "mini_player") { try await self?.coordinator.playPause() }
@@ -384,5 +389,6 @@ open class PlayerWindowController: NSWindowController {
     private func updateUI(with state: PlaybackState) {
         playerView.updateState(state)
         miniPlayerView.updateState(state)
+        onPlaybackStateDidChange?(state)
     }
 }

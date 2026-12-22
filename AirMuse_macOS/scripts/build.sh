@@ -137,6 +137,8 @@ cat > "$CONTENTS/Info.plist" <<PLIST
   <true/>
   <key>NSAppleMusicUsageDescription</key>
   <string>Music.log needs access to Apple Music to play and browse your music library.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Music.log captures system audio playback in real time to drive the Liquid Glass music visualizer.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -161,6 +163,7 @@ cat > "$RESOURCES_DIR/en.lproj/InfoPlist.strings" <<'STRINGS'
 "CFBundleDisplayName" = "Music.log";
 "CFBundleName" = "Music.log";
 "NSAppleMusicUsageDescription" = "Music.log needs access to Apple Music to play and browse your music library.";
+"NSAudioCaptureUsageDescription" = "Music.log captures system audio playback in real time to drive the Liquid Glass music visualizer.";
 STRINGS
 
 for zh_dir in "$RESOURCES_DIR/zh-Hans.lproj" "$RESOURCES_DIR/zh-Hant.lproj"; do
@@ -168,6 +171,7 @@ for zh_dir in "$RESOURCES_DIR/zh-Hans.lproj" "$RESOURCES_DIR/zh-Hant.lproj"; do
 "CFBundleDisplayName" = "乐志";
 "CFBundleName" = "乐志";
 "NSAppleMusicUsageDescription" = "乐志需要访问 Apple Music 以播放和浏览您的音乐资料库。";
+"NSAudioCaptureUsageDescription" = "乐志需要实时采集系统音频输出，以驱动液态玻璃音乐动效。";
 STRINGS
 done
 

@@ -22,7 +22,9 @@ public enum OriginalGlassRenderer {
         focusRatio: CGFloat = 1.0,
         hasMainGloss: Bool = false,
         frostedBars: Bool = false,
-        ambientArtwork: CGImage? = nil
+        ambientArtwork: CGImage? = nil,
+        artworkYOffset: CGFloat = 0.0,
+        artworkAlpha: CGFloat = 0.15
     ) {
         let w = size.width
         let h = size.height
@@ -89,11 +91,17 @@ public enum OriginalGlassRenderer {
                 ctx.fill(bodyRect)
             }
 
-            // Optional subtle ambient artwork diffuse (15% opacity)
-            if let art = ambientArtwork {
+            // Optional ambient artwork diffuse (supports continuous multi-panel vertical offset)
+            let clampedArtworkAlpha = min(max(artworkAlpha, 0.0), 1.0)
+            if let art = ambientArtwork, clampedArtworkAlpha > 0.001 {
                 ctx.saveGState()
-                ctx.setAlpha(0.15)
-                let artRect = CGRect(x: sideInset, y: capH + midH - midW + 30.0 * uiScale, width: midW, height: midW)
+                ctx.setAlpha(clampedArtworkAlpha)
+                let artRect = CGRect(
+                    x: sideInset,
+                    y: capH + midH - midW + 30.0 * uiScale + artworkYOffset,
+                    width: midW,
+                    height: midW
+                )
                 ctx.draw(art, in: artRect)
                 ctx.restoreGState()
             }

@@ -19,6 +19,8 @@ public final class RenderCache {
         public let hasMainGloss: Bool
         public let frostedBars: Bool
         public let artworkKey: String
+        public let artworkYOffsetQ: Int
+        public let artworkAlphaQ: Int
 
         public init(
             width: CGFloat,
@@ -29,7 +31,9 @@ public final class RenderCache {
             focusRatio: CGFloat,
             hasMainGloss: Bool,
             frostedBars: Bool = false,
-            artworkKey: String
+            artworkKey: String,
+            artworkYOffset: CGFloat = 0.0,
+            artworkAlpha: CGFloat = 0.15
         ) {
             self.widthPx = Int(round(width * backingScale))
             self.heightPx = Int(round(height * backingScale))
@@ -39,12 +43,14 @@ public final class RenderCache {
             self.hasMainGloss = hasMainGloss
             self.frostedBars = frostedBars
             self.artworkKey = artworkKey
+            self.artworkYOffsetQ = Int(round(artworkYOffset * 10))
+            self.artworkAlphaQ = Int(round(min(max(artworkAlpha, 0), 1) * 100))
         }
     }
 
     private var cache: [Key: CGImage] = [:]
     private var lruOrder: [Key] = []
-    private let maxEntries: Int = 24
+    private let maxEntries: Int = 48
 
     public init() {}
 

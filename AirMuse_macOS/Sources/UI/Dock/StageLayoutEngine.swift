@@ -119,16 +119,21 @@ public struct StageLayoutInput: Sendable, Equatable {
     public var uiScale: CGFloat
     public var playerScreenOrigin: CGPoint
     public var playerSize: CGSize
+    public var visualizerSize: CGSize
     public var lyricsSize: CGSize
     public var librarySize: CGSize
     public var isMiniMode: Bool
+    public var isVisualizerVisible: Bool
     public var isLyricsVisible: Bool
     public var isLibraryVisible: Bool
+    public var visualizerPlacement: StagePlacement
     public var lyricsPlacement: StagePlacement
     public var libraryPlacement: StagePlacement
+    public var customVisualizerOffset: CGPoint?
     public var customLyricsOffset: CGPoint?
     public var customLyricsAnchor: LyricsRelativeAnchor?
     public var customLibraryOffset: CGPoint?
+    public var activeDragVisualizerOrigin: CGPoint?
     public var activeDragLyricsOrigin: CGPoint?
     public var activeDragLibraryOrigin: CGPoint?
 
@@ -147,21 +152,31 @@ public struct StageLayoutInput: Sendable, Equatable {
         customLyricsAnchor: LyricsRelativeAnchor? = nil,
         customLibraryOffset: CGPoint? = nil,
         activeDragLyricsOrigin: CGPoint? = nil,
-        activeDragLibraryOrigin: CGPoint? = nil
+        activeDragLibraryOrigin: CGPoint? = nil,
+        visualizerSize: CGSize = .zero,
+        isVisualizerVisible: Bool = false,
+        visualizerPlacement: StagePlacement = .bottom,
+        customVisualizerOffset: CGPoint? = nil,
+        activeDragVisualizerOrigin: CGPoint? = nil
     ) {
         self.uiScale = uiScale
         self.playerScreenOrigin = playerScreenOrigin
         self.playerSize = playerSize
+        self.visualizerSize = visualizerSize
         self.lyricsSize = lyricsSize
         self.librarySize = librarySize
         self.isMiniMode = isMiniMode
+        self.isVisualizerVisible = isVisualizerVisible
         self.isLyricsVisible = isLyricsVisible
         self.isLibraryVisible = isLibraryVisible
+        self.visualizerPlacement = visualizerPlacement
         self.lyricsPlacement = lyricsPlacement
         self.libraryPlacement = libraryPlacement
+        self.customVisualizerOffset = customVisualizerOffset
         self.customLyricsOffset = customLyricsOffset
         self.customLyricsAnchor = customLyricsAnchor
         self.customLibraryOffset = customLibraryOffset
+        self.activeDragVisualizerOrigin = activeDragVisualizerOrigin
         self.activeDragLyricsOrigin = activeDragLyricsOrigin
         self.activeDragLibraryOrigin = activeDragLibraryOrigin
     }
@@ -174,6 +189,8 @@ public struct StageLayoutOutput: Sendable, Equatable {
     public var hostFrame: CGRect
     /// Player slot frame in host-local coordinates.
     public var playerFrame: CGRect
+    /// Visualizer (4th panel) module frame in host-local coordinates (`.zero` if hidden).
+    public var visualizerFrame: CGRect
     /// Lyrics module frame in host-local coordinates (`.zero` if hidden).
     public var lyricsFrame: CGRect
     /// Library module frame in host-local coordinates (`.zero` if hidden).
@@ -186,10 +203,12 @@ public struct StageLayoutOutput: Sendable, Equatable {
         playerFrame: CGRect,
         lyricsFrame: CGRect,
         libraryFrame: CGRect,
-        interactiveHitFrames: [CGRect]
+        interactiveHitFrames: [CGRect],
+        visualizerFrame: CGRect = .zero
     ) {
         self.hostFrame = hostFrame
         self.playerFrame = playerFrame
+        self.visualizerFrame = visualizerFrame
         self.lyricsFrame = lyricsFrame
         self.libraryFrame = libraryFrame
         self.interactiveHitFrames = interactiveHitFrames
@@ -215,6 +234,22 @@ public enum StageLayoutEngine {
         let playerLocal = CGRect(origin: .zero, size: input.playerSize)
         var rects: [CGRect] = [playerLocal]
 
+        var visualizerLocal = CGRect.zero
+        if input.isVisualizerVisible && input.visualizerSize.width > 1 && input.visualizerSize.height > 1 {
+            if let dragOrigin = input.activeDragVisualizerOrigin {
+                let rel = CGPoint(
+                    x: dragOrigin.x - input.playerScreenOrigin.x,
+                    y: dragOrigin.y - input.playerScreenOrigin.y
+                )
+                visualizerLocal = CGRect(origin: rel, size: input.visualizerSize)
+            } else if let custom = input.customVisualizerOffset {
+                visualizerLocal = CGRect(origin: custom, size: input.visualizerSize)
+            } else {
+                visualizerLocal = place(size: input.visualizerSize, relativeTo: playerLocal, side: input.visualizerPlacement)
+            }
+            rects.append(visualizerLocal)
+        }
+
         var lyricsLocal = CGRect.zero
         if input.isLyricsVisible {
             if let dragOrigin = input.activeDragLyricsOrigin {
@@ -228,7 +263,14 @@ public enum StageLayoutEngine {
             } else if let custom = input.customLyricsOffset {
                 lyricsLocal = CGRect(origin: custom, size: input.lyricsSize)
             } else {
-                lyricsLocal = place(size: input.lyricsSize, relativeTo: playerLocal, side: input.lyricsPlacement)
+                // When the 4th panel is visible at the default bottom slot, Lyrics docks directly below it.
+                let anchor: CGRect
+                if visualizerLocal != .zero && input.customVisualizerOffset == nil && input.activeDragVisualizerOrigin == nil && input.lyricsPlacement == input.visualizerPlacement {
+                    anchor = visualizerLocal
+                } else {
+                    anchor = playerLocal
+                }
+                lyricsLocal = place(size: input.lyricsSize, relativeTo: anchor, side: input.lyricsPlacement)
             }
             rects.append(lyricsLocal)
         }
@@ -247,6 +289,8 @@ public enum StageLayoutEngine {
                 var anchor = playerLocal
                 if input.isLyricsVisible && input.libraryPlacement == input.lyricsPlacement {
                     anchor = lyricsLocal
+                } else if visualizerLocal != .zero && input.libraryPlacement == input.visualizerPlacement {
+                    anchor = visualizerLocal
                 }
                 libraryLocal = place(size: input.librarySize, relativeTo: anchor, side: input.libraryPlacement)
             }
@@ -258,6 +302,7 @@ public enum StageLayoutEngine {
         let shiftY = -unionRect.minY
 
         let finalPlayer = playerLocal.offsetBy(dx: shiftX, dy: shiftY)
+        let finalVisualizer = visualizerLocal != .zero ? visualizerLocal.offsetBy(dx: shiftX, dy: shiftY) : .zero
         let finalLyrics = input.isLyricsVisible ? lyricsLocal.offsetBy(dx: shiftX, dy: shiftY) : .zero
         let finalLibrary = input.isLibraryVisible ? libraryLocal.offsetBy(dx: shiftX, dy: shiftY) : .zero
 
@@ -268,6 +313,7 @@ public enum StageLayoutEngine {
         let hostFrame = CGRect(origin: hostOrigin, size: unionRect.size)
 
         var hitFrames: [CGRect] = [finalPlayer]
+        if finalVisualizer != .zero { hitFrames.append(finalVisualizer) }
         if input.isLyricsVisible { hitFrames.append(finalLyrics) }
         if input.isLibraryVisible { hitFrames.append(finalLibrary) }
 
@@ -276,7 +322,8 @@ public enum StageLayoutEngine {
             playerFrame: finalPlayer,
             lyricsFrame: finalLyrics,
             libraryFrame: finalLibrary,
-            interactiveHitFrames: hitFrames
+            interactiveHitFrames: hitFrames,
+            visualizerFrame: finalVisualizer
         )
     }
 

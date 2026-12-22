@@ -124,6 +124,8 @@ public final class PlayerLayerComposer {
         frostedBars: Bool = false,
         artworkKey: String,
         artworkImage: CGImage?,
+        artworkYOffset: CGFloat = 0.0,
+        artworkAlpha: CGFloat = 0.15,
         animateFocus: Bool = false
     ) {
         guard size.width > 1, size.height > 1 else { return }
@@ -137,7 +139,9 @@ public final class PlayerLayerComposer {
             hasMainGloss: hasMainGloss,
             frostedBars: frostedBars,
             artworkKey: artworkKey,
-            artworkImage: artworkImage
+            artworkImage: artworkImage,
+            artworkYOffset: artworkYOffset,
+            artworkAlpha: artworkAlpha
         )
         let focusedImg = cachedOrRenderFrame(
             size: size,
@@ -148,7 +152,9 @@ public final class PlayerLayerComposer {
             hasMainGloss: hasMainGloss,
             frostedBars: frostedBars,
             artworkKey: artworkKey,
-            artworkImage: artworkImage
+            artworkImage: artworkImage,
+            artworkYOffset: artworkYOffset,
+            artworkAlpha: artworkAlpha
         )
 
         CATransaction.begin()
@@ -203,7 +209,9 @@ public final class PlayerLayerComposer {
         hasMainGloss: Bool,
         frostedBars: Bool,
         artworkKey: String,
-        artworkImage: CGImage?
+        artworkImage: CGImage?,
+        artworkYOffset: CGFloat,
+        artworkAlpha: CGFloat
     ) -> CGImage? {
         let key = RenderCache.Key(
             width: size.width,
@@ -214,7 +222,9 @@ public final class PlayerLayerComposer {
             focusRatio: focusRatio,
             hasMainGloss: hasMainGloss,
             frostedBars: frostedBars,
-            artworkKey: artworkKey
+            artworkKey: artworkKey,
+            artworkYOffset: artworkYOffset,
+            artworkAlpha: artworkAlpha
         )
         if let cached = RenderCache.shared.image(for: key) {
             return cached
@@ -243,7 +253,9 @@ public final class PlayerLayerComposer {
             focusRatio: focusRatio,
             hasMainGloss: hasMainGloss,
             frostedBars: frostedBars,
-            ambientArtwork: artworkImage
+            ambientArtwork: artworkImage,
+            artworkYOffset: artworkYOffset,
+            artworkAlpha: artworkAlpha
         )
 
         guard let rendered = ctx.makeImage() else { return nil }

@@ -47,6 +47,8 @@ open class LyricsModuleView: NSView {
     private let miniToggleButton = GlassButton(sprite: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
 
     public private(set) var isMiniLyricsMode: Bool = false
+    /// When true (4th visualizer panel visible), full lyrics uses compact 142pt height; when false, restores 284pt full height.
+    public var isCompactHeightMode: Bool = false
     private var isHovering: Bool = false
     private var lastDoubleClickTime: TimeInterval = 0
 
@@ -93,9 +95,12 @@ open class LyricsModuleView: NSView {
     public func preferredSize(for scale: CGFloat) -> NSSize {
         let width1x = isMiniLyricsMode ? customMiniLyricsWidth1x : OriginalDesignTokens.BaseMetrics.lyricsWindowWidth
         let w = round(width1x * scale)
+        let fullHeight1x = isCompactHeightMode
+            ? OriginalDesignTokens.BaseMetrics.lyricsWindowCompactHeight
+            : OriginalDesignTokens.BaseMetrics.lyricsWindowFullHeight
         let h = (isMiniLyricsMode
             ? OriginalDesignTokens.BaseMetrics.miniBarStandardHeight
-            : OriginalDesignTokens.BaseMetrics.lyricsWindowHeight) * scale
+            : fullHeight1x) * scale
         return NSSize(width: w, height: h)
     }
 

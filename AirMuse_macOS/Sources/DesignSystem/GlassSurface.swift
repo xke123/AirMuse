@@ -150,6 +150,22 @@ open class GlassSurface: NSView {
 
     public var artworkCacheKey: String = "none"
 
+    /// Vertical pixel offset (in points) for continuous multi-panel album artwork bleed.
+    public var ambientArtworkYOffset: CGFloat = 0.0 {
+        didSet {
+            guard abs(oldValue - ambientArtworkYOffset) > 0.05 else { return }
+            refreshGlassSurface(animateFocus: false)
+        }
+    }
+
+    /// Opacity of the ambient artwork drawn in the middle body (default 0.15 for main player).
+    public var ambientArtworkAlpha: CGFloat = 0.15 {
+        didSet {
+            guard abs(oldValue - ambientArtworkAlpha) > 0.005 else { return }
+            refreshGlassSurface(animateFocus: false)
+        }
+    }
+
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         setupGlass()
@@ -436,6 +452,8 @@ open class GlassSurface: NSView {
             frostedBars: usesGlassBars,
             artworkKey: artworkCacheKey,
             artworkImage: ambientArtwork,
+            artworkYOffset: ambientArtworkYOffset,
+            artworkAlpha: ambientArtworkAlpha,
             animateFocus: animateFocus
         )
     }

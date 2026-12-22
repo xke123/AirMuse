@@ -815,6 +815,7 @@ open class PlayerView: GlassSurface {
     public var onMinimize: (() -> Void)?
     public var onQuit: (() -> Void)?
     public var onSelectPlatform: ((ProviderID) -> Void)?
+    public var onAmbientArtworkDidChange: ((CGImage?, String, NSColor?) -> Void)?
 
     public private(set) var selectedPlatform: ProviderID = .appleMusic
     public private(set) var implementedPlatforms: Set<ProviderID> = [.appleMusic]
@@ -1906,7 +1907,7 @@ open class PlayerView: GlassSurface {
             if currentArtworkTrackKey != expectedKey {
                 currentArtworkTrackKey = expectedKey
                 artworkLoadTask?.cancel()
-                let pxSize = Int(round(54.0 * s * 2.0))
+                let pxSize = max(512, Int(round(54.0 * s * 2.0)))
                 artworkLoadTask = Task { [weak self] in
                     let (img, ambientCol) = await ArtworkAmbientAnalyzer.shared.decodeAndExtractColor(
                         data: data,
@@ -1923,7 +1924,7 @@ open class PlayerView: GlassSurface {
                 artworkLoadTask?.cancel()
                 let expectedKey = track.trackKey
                 artworkLoadTask = Task { [weak self] in
-                    let img = await ImageCacheV2.shared.image(for: url, targetPixelSize: 222)
+                    let img = await ImageCacheV2.shared.image(for: url, targetPixelSize: 512)
                     guard !Task.isCancelled else { return }
                     var extractedColor: NSColor? = nil
                     if let img {
@@ -1968,6 +1969,7 @@ open class PlayerView: GlassSurface {
             artworkCacheKey = key
             ambientArtwork = img.cgImage(forProposedRect: &rect, context: nil, hints: nil)
             composer.updateAmbientColor(ambientColor, animated: true)
+            onAmbientArtworkDidChange?(ambientArtwork, artworkCacheKey, ambientColor)
 
             if !artworkFadeOverlay.isHidden {
                 if let artLayer = artworkView.layer {
@@ -2003,6 +2005,7 @@ open class PlayerView: GlassSurface {
             artworkCacheKey = "none"
             ambientArtwork = nil
             composer.updateAmbientColor(nil, animated: true)
+            onAmbientArtworkDidChange?(nil, "none", nil)
             _ = MotionCoordinator.shared.complete(ticket)
         }
         needsLayout = true
