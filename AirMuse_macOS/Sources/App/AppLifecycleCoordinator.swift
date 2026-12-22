@@ -162,8 +162,24 @@ public final class AppLifecycleCoordinator {
         }
     }
 
-    /// Restores the single main stage window without reviving auxiliary windows or resetting playback/modes.
+    public var windowStateSnapshot: AppWindowStateSnapshot? {
+        stageController?.windowStateSnapshot
+    }
+
+    /// Restores or raises the main stage window adaptively based on its current visibility state.
     public func restoreStage() {
+        NSApp.activate(ignoringOtherApps: true)
+        _ = stageController?.showForCurrentState()
+    }
+
+    /// Toggles between Normal and Mini mode from the status bar menu, ensuring the stage is visible.
+    public func toggleMiniModeFromStatusBar() {
+        stageController?.showAndFocus(playLaunchAnimation: false)
+        stageController?.toggleChoreographedMiniMode()
+    }
+
+    /// Brings the stage forward and replays the launch intro animation.
+    public func replayLaunchIntro() {
         NSApp.activate(ignoringOtherApps: true)
         stageController?.showAndFocus(playLaunchAnimation: true)
     }

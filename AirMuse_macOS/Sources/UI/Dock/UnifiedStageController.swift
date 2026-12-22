@@ -3,6 +3,56 @@ import QuartzCore
 import Domain
 import DesignSystem
 
+// MARK: - AppWindowStateSnapshot
+
+public enum AppWindowShowAction: Sendable, Equatable {
+    case restoreWithLaunchAnimation
+    case bringToFront
+}
+
+public struct AppWindowStateSnapshot: Sendable, Equatable {
+    public enum FormMode: String, Sendable, Equatable {
+        case normal
+        case mini
+    }
+
+    public enum VisibilityState: String, Sendable, Equatable {
+        case minimized
+        case hidden
+        case occluded
+        case activeVisible
+    }
+
+    public let formMode: FormMode
+    public let isTopMost: Bool
+    public let visibility: VisibilityState
+    public let isLyricsVisible: Bool
+    public let isLibraryVisible: Bool
+
+    public init(
+        formMode: FormMode,
+        isTopMost: Bool,
+        visibility: VisibilityState,
+        isLyricsVisible: Bool,
+        isLibraryVisible: Bool
+    ) {
+        self.formMode = formMode
+        self.isTopMost = isTopMost
+        self.visibility = visibility
+        self.isLyricsVisible = isLyricsVisible
+        self.isLibraryVisible = isLibraryVisible
+    }
+
+    public static func resolveShowAction(for snapshot: AppWindowStateSnapshot) -> AppWindowShowAction {
+        switch snapshot.visibility {
+        case .minimized, .hidden:
+            return .restoreWithLaunchAnimation
+        case .occluded, .activeVisible:
+            return .bringToFront
+        }
+    }
+}
+
 // MARK: - StageRootView
 
 /// Transparent host root view that passes clicks through empty space between separated panels
@@ -727,11 +777,34 @@ public final class UnifiedStageController {
         }
     }
 
-    public func showAndFocus(playLaunchAnimation: Bool = false) {
+    public var windowStateSnapshot: AppWindowStateSnapshot {
+        let isMini = isRunningMiniSequence ? targetMiniSequenceState : playerCtrl.isMiniMode
+        let isTopMost = playerCtrl.isTopMost
+        let visibility: AppWindowStateSnapshot.VisibilityState
         if hostWindow.isMiniaturized {
-            if playLaunchAnimation {
-                suppressNextDeminiaturizeOpen = true
-            }
+            visibility = .minimized
+        } else if !hostWindow.isVisible || NSApp.isHidden {
+            visibility = .hidden
+        } else if !hostWindow.occlusionState.contains(.visible) || (!isTopMost && !hostWindow.isKeyWindow) {
+            visibility = .occluded
+        } else {
+            visibility = .activeVisible
+        }
+        return AppWindowStateSnapshot(
+            formMode: isMini ? .mini : .normal,
+            isTopMost: isTopMost,
+            visibility: visibility,
+            isLyricsVisible: isLyricsVisible,
+            isLibraryVisible: isLibraryVisible
+        )
+    }
+
+    public func showAndFocus(playLaunchAnimation: Bool = false) {
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        if hostWindow.isMiniaturized {
+            suppressNextDeminiaturizeOpen = true
             hostWindow.deminiaturize(nil)
         }
         relayoutStage()
@@ -740,6 +813,25 @@ public final class UnifiedStageController {
         if playLaunchAnimation {
             playChoreographedStageOpen()
         }
+    }
+
+    @discardableResult
+    public func showForCurrentState() -> AppWindowShowAction {
+        let snapshot = windowStateSnapshot
+        let action = AppWindowStateSnapshot.resolveShowAction(for: snapshot)
+        if NSApp.isHidden {
+            NSApp.unhide(nil)
+        }
+        switch action {
+        case .restoreWithLaunchAnimation:
+            showAndFocus(playLaunchAnimation: true)
+        case .bringToFront:
+            relayoutStage()
+            hostWindow.orderFrontRegardless()
+            hostWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        return action
     }
 
     /// Triggers M01 non-blocking glass-bar scroll intro on Main Player, followed automatically

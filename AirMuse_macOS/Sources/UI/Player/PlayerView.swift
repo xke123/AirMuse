@@ -866,10 +866,6 @@ open class PlayerView: GlassSurface {
     private let ejectButton = GlassButton(image: nil, size: CGSize(width: 28, height: 28), enableLiquidGlassHover: false)
 
     // Window buttons (Top Glass Bar)
-    private let launchIntroButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-    private let uiScaleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-    private let motionSpeedButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
-    private let glassStyleButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let minimizeButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let miniModeButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
     private let topMostButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
@@ -1030,30 +1026,6 @@ open class PlayerView: GlassSurface {
         addSubview(volumeHUDView)
 
         // Top glass bar buttons
-        launchIntroButton.enableDarkHalo = false
-        launchIntroButton.onClick = { [weak self] in
-            self?.presentLaunchIntroPopover()
-        }
-        controlsContainer.addSubview(launchIntroButton)
-
-        uiScaleButton.enableDarkHalo = false
-        uiScaleButton.onClick = { [weak self] in
-            self?.presentScalePopover()
-        }
-        controlsContainer.addSubview(uiScaleButton)
-
-        motionSpeedButton.enableDarkHalo = false
-        motionSpeedButton.onClick = { [weak self] in
-            self?.presentMotionSpeedPopover()
-        }
-        controlsContainer.addSubview(motionSpeedButton)
-
-        glassStyleButton.enableDarkHalo = false
-        glassStyleButton.onClick = { [weak self] in
-            self?.presentRenderOptionsPopover()
-        }
-        controlsContainer.addSubview(glassStyleButton)
-
         minimizeButton.enableDarkHalo = false
         minimizeButton.toolTip = "最小化"
         minimizeButton.onClick = { [weak self] in
@@ -1154,150 +1126,6 @@ open class PlayerView: GlassSurface {
         refreshGlassSurface(animateFocus: false)
     }
 
-    private func presentLaunchIntroPopover() {
-        let coord = GlassInteractionCoordinator.shared
-        guard let win = window else {
-            let next: LaunchIntroStyle = coord.launchIntroStyle == .revealControlsThenIdle
-                ? .directCrossfadeToIdle
-                : .revealControlsThenIdle
-            coord.launchIntroStyle = next
-            reloadSprites()
-            playScrollIntro()
-            return
-        }
-        let items: [GlassPopoverMenuItem] = [
-            GlassPopoverMenuItem(
-                id: "intro_reveal",
-                title: "启动动画：版本一（播放键亮相后切回歌名）",
-                isSelected: coord.launchIntroStyle == .revealControlsThenIdle,
-                action: { [weak self] in
-                    coord.launchIntroStyle = .revealControlsThenIdle
-                    self?.reloadSprites()
-                    self?.playScrollIntro()
-                }
-            ),
-            GlassPopoverMenuItem(
-                id: "intro_direct",
-                title: "启动动画：版本二（直出交接）",
-                isSelected: coord.launchIntroStyle == .directCrossfadeToIdle,
-                action: { [weak self] in
-                    coord.launchIntroStyle = .directCrossfadeToIdle
-                    self?.reloadSprites()
-                    self?.playScrollIntro()
-                }
-            ),
-            GlassPopoverMenuItem(
-                id: "intro_replay",
-                title: "重播当前启动动画",
-                isSelected: false,
-                action: { [weak self] in
-                    self?.playScrollIntro()
-                }
-            )
-        ]
-        let rectInWin = launchIntroButton.convert(launchIntroButton.bounds, to: nil)
-        let screenRect = win.convertToScreen(rectInWin)
-        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
-    }
-
-    private func presentScalePopover() {
-        let coord = GlassInteractionCoordinator.shared
-        let presets: [(CGFloat, SkinResolutionMode, String)] = [
-            (OriginalDesignTokens.Scale.original1x, .original1x, "1.0× 原版尺寸 (330×106)"),
-            (OriginalDesignTokens.Scale.compact12x, .retina4x, "1.2× 默认尺寸 (396×127)"),
-            (OriginalDesignTokens.Scale.retina15x, .retina4x, "1.5× 大号尺寸 (495×159)")
-        ]
-        guard let win = window else {
-            let idx = presets.firstIndex { abs($0.0 - coord.uiScale) < 0.05 } ?? 1
-            let next = presets[(idx + 1) % presets.count]
-            coord.resolutionMode = next.1
-            coord.uiScale = next.0
-            reloadSprites()
-            return
-        }
-        let items = presets.map { scale, res, label in
-            GlassPopoverMenuItem(
-                id: "scale_\(scale)",
-                title: label,
-                isSelected: abs(coord.uiScale - scale) < 0.05,
-                action: { [weak self] in
-                    coord.resolutionMode = res
-                    coord.uiScale = scale
-                    self?.reloadSprites()
-                }
-            )
-        }
-        let rectInWin = uiScaleButton.convert(uiScaleButton.bounds, to: nil)
-        let screenRect = win.convertToScreen(rectInWin)
-        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
-    }
-
-    private func presentMotionSpeedPopover() {
-        let coord = GlassInteractionCoordinator.shared
-        let presets: [(TimeInterval, String)] = [
-            (1.0, "模式切换总时长：1.0s"),
-            (1.2, "模式切换总时长：1.2s"),
-            (1.5, "模式切换总时长：1.5s")
-        ]
-        guard let win = window else {
-            let idx = presets.firstIndex { abs($0.0 - coord.modeSequenceTotalDuration) < 0.05 } ?? 0
-            coord.modeSequenceTotalDuration = presets[(idx + 1) % presets.count].0
-            reloadSprites()
-            return
-        }
-        let items = presets.map { dur, label in
-            GlassPopoverMenuItem(
-                id: "speed_\(dur)",
-                title: label,
-                isSelected: abs(coord.modeSequenceTotalDuration - dur) < 0.05,
-                action: { [weak self] in
-                    coord.modeSequenceTotalDuration = dur
-                    self?.reloadSprites()
-                }
-            )
-        }
-        let rectInWin = motionSpeedButton.convert(motionSpeedButton.bounds, to: nil)
-        let screenRect = win.convertToScreen(rectInWin)
-        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
-    }
-
-    private func presentRenderOptionsPopover() {
-        guard let win = window else {
-            GlassInteractionCoordinator.shared.useFrostedBarsInNormalMode.toggle()
-            return
-        }
-        let coord = GlassInteractionCoordinator.shared
-        let items = [
-            GlassPopoverMenuItem(
-                id: "mode_original",
-                title: "Original（原版水晶皮肤）",
-                isSelected: coord.renderMode == .original,
-                action: { coord.renderMode = .original }
-            ),
-            GlassPopoverMenuItem(
-                id: "mode_enhanced",
-                title: "Enhanced（局部 Liquid Glass）",
-                isSelected: coord.renderMode == .enhanced,
-                action: { coord.renderMode = .enhanced }
-            ),
-            GlassPopoverMenuItem(
-                id: "frosted_bars",
-                title: coord.useFrostedBarsInNormalMode ? "玻璃条：磨砂玻璃" : "玻璃条：原版切片",
-                isSelected: coord.useFrostedBarsInNormalMode,
-                action: { coord.useFrostedBarsInNormalMode.toggle() }
-            ),
-            GlassPopoverMenuItem(
-                id: "gestures",
-                title: "触控板区域手势",
-                isSelected: coord.enableTrackpadGestures,
-                action: { coord.enableTrackpadGestures.toggle() }
-            )
-        ]
-        let rectInWin = glassStyleButton.convert(glassStyleButton.bounds, to: nil)
-        let screenRect = win.convertToScreen(rectInWin)
-        GlassPopoverMenu.shared.present(items: items, relativeTo: screenRect, parentWindow: win)
-    }
-
     private func reloadSprites() {
         let s = GlassInteractionCoordinator.shared.uiScale
 
@@ -1305,25 +1133,6 @@ open class PlayerView: GlassSurface {
         playPauseButton.setSymbol(name: isPlayingState ? "pause.fill" : "play.fill", pointSize: 16.5 * s, weight: .bold)
         nextButton.setSymbol(name: "forward.fill", pointSize: 13.5 * s, weight: .bold)
         applyFavoriteButtonSymbol(scale: s)
-
-        let introLabel = GlassInteractionCoordinator.shared.launchIntroStyle == .revealControlsThenIdle
-            ? "启动动画：播放键亮相后切回歌名"
-            : "启动动画：直出交接"
-        launchIntroButton.setSymbol(name: "wand.and.sparkles", pointSize: 9.0 * s, weight: .medium)
-        launchIntroButton.toolTip = introLabel
-
-        let scaleText = String(format: "%.1f×", s)
-        uiScaleButton.setSymbol(name: "aspectratio", pointSize: 9.0 * s, weight: .medium)
-        uiScaleButton.toolTip = "界面缩放倍率 (\(scaleText))"
-
-        let speedSec = String(format: "%.1fs", GlassInteractionCoordinator.shared.modeSequenceTotalDuration)
-        motionSpeedButton.setSymbol(name: "timer", pointSize: 9.0 * s, weight: .medium)
-        motionSpeedButton.toolTip = "模式动画速度 (\(speedSec))"
-
-        let frosted = GlassInteractionCoordinator.shared.useFrostedBarsInNormalMode
-        let styleSymbol = frosted ? "sparkles.rectangle.stack" : "square.on.square"
-        glassStyleButton.setSymbol(name: styleSymbol, pointSize: 9.0 * s, weight: .medium)
-        glassStyleButton.toolTip = frosted ? "渲染模式与玻璃条选项" : "渲染模式与玻璃条选项"
 
         minimizeButton.setSymbol(name: "minus", pointSize: 9.0 * s, weight: .bold)
         miniModeButton.setSymbol(name: "rectangle.compress.vertical", pointSize: 8.5 * s, weight: .bold)
@@ -1918,10 +1727,6 @@ open class PlayerView: GlassSurface {
         topMostButton.frame = NSRect(x: quitButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         miniModeButton.frame = NSRect(x: topMostButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
         minimizeButton.frame = NSRect(x: miniModeButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
-        glassStyleButton.frame = NSRect(x: minimizeButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
-        motionSpeedButton.frame = NSRect(x: glassStyleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
-        uiScaleButton.frame = NSRect(x: motionSpeedButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
-        launchIntroButton.frame = NSRect(x: uiScaleButton.frame.minX - btnSpacing - wbSize, y: topBarBtnY, width: wbSize, height: wbSize)
 
         // 4. Bottom glass bar panel & source buttons (5 canonical platforms)
         let botBarBtnY = (capH - wbSize) * 0.5
@@ -1943,7 +1748,7 @@ open class PlayerView: GlassSurface {
 
         if !isMiniStrip {
             topAuroraFogView.setPlume(
-                for: [launchIntroButton, uiScaleButton, motionSpeedButton, glassStyleButton, minimizeButton, miniModeButton, topMostButton, quitButton],
+                for: [minimizeButton, miniModeButton, topMostButton, quitButton],
                 alignment: .right,
                 anchorSpread: 10.0 * s,
                 tailLength: 82.0 * s,

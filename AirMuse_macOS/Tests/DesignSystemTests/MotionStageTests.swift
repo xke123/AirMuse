@@ -867,5 +867,59 @@ struct MotionStageTests {
         player.setFavoriteState(isFavorited: nil, isPending: false, isEnabled: false)
         #expect(player.isFavoriteButtonEnabledForTesting == false)
     }
+
+    @Test("AppWindowStateSnapshot reflects stage state and resolves adaptive show action")
+    func testAppWindowStateSnapshotAndShowAction() {
+        let minSnap = AppWindowStateSnapshot(
+            formMode: .normal,
+            isTopMost: true,
+            visibility: .minimized,
+            isLyricsVisible: true,
+            isLibraryVisible: false
+        )
+        #expect(AppWindowStateSnapshot.resolveShowAction(for: minSnap) == .restoreWithLaunchAnimation)
+
+        let hiddenSnap = AppWindowStateSnapshot(
+            formMode: .mini,
+            isTopMost: false,
+            visibility: .hidden,
+            isLyricsVisible: false,
+            isLibraryVisible: false
+        )
+        #expect(AppWindowStateSnapshot.resolveShowAction(for: hiddenSnap) == .restoreWithLaunchAnimation)
+
+        let occludedSnap = AppWindowStateSnapshot(
+            formMode: .normal,
+            isTopMost: false,
+            visibility: .occluded,
+            isLyricsVisible: true,
+            isLibraryVisible: true
+        )
+        #expect(AppWindowStateSnapshot.resolveShowAction(for: occludedSnap) == .bringToFront)
+
+        let activeSnap = AppWindowStateSnapshot(
+            formMode: .mini,
+            isTopMost: true,
+            visibility: .activeVisible,
+            isLyricsVisible: false,
+            isLibraryVisible: false
+        )
+        #expect(AppWindowStateSnapshot.resolveShowAction(for: activeSnap) == .bringToFront)
+
+        let (stage, playerCtrl, _, _, _) = makeStage()
+        stage.relayoutStage()
+
+        let initial = stage.windowStateSnapshot
+        #expect(initial.formMode == .normal)
+        #expect(initial.isTopMost == playerCtrl.isTopMost)
+        #expect(initial.isLyricsVisible == stage.isLyricsVisible)
+        #expect(initial.isLibraryVisible == stage.isLibraryVisible)
+
+        playerCtrl.setMiniModeStateForChoreography(true)
+        #expect(stage.windowStateSnapshot.formMode == .mini)
+
+        playerCtrl.toggleTopMost()
+        #expect(stage.windowStateSnapshot.isTopMost == !initial.isTopMost)
+    }
 }
 }
