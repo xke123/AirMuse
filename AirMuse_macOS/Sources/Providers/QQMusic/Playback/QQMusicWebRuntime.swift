@@ -416,9 +416,11 @@ public final class QQMusicWebRuntime: NSObject {
 
             const boundAudios = new WeakSet();
             let lastMetaKey = '';
+            let lastTrackKey = '';
             let lastEmittedState = '';
             let lastDOMPos = 0;
             let lastDOMDur = 0;
+            let lastEndedAt = 0;
             let shouldAutoPlay = isPlayerPage();
             let pageMountedAt = Date.now();
             let detailClickCount = 0;
@@ -545,6 +547,7 @@ public final class QQMusicWebRuntime: NSObject {
                 const key = m.title + '|' + m.artist + '|' + Math.round(m.duration);
                 if (m.title && key !== lastMetaKey) {
                     lastMetaKey = key;
+                    lastTrackKey = m.title + '|' + m.artist;
                     post('itemChanged', m);
                 }
             }
@@ -567,6 +570,32 @@ public final class QQMusicWebRuntime: NSObject {
 
                 if (domPlaying) {
                     resumeSuspendedAudioContexts();
+
+                    // Detect seamless auto-advance inside QQ Music's own web queue
+                    // (DOM play button stays in "pause" state so the ended transition is missed).
+                    const now = Date.now();
+                    if (lastEmittedState === 'playing' && now - lastEndedAt > 4000) {
+                        const m = readCurrentMeta(null);
+                        const trackKey = m.title ? (m.title + '|' + m.artist) : '';
+                        const clockRolledBackNearEnd = (lastDOMDur > 15 && lastDOMPos >= lastDOMDur - 4 && t.duration > 0 && t.position < 5);
+                        const trackChangedWhilePlaying = (lastTrackKey !== '' && trackKey !== '' && trackKey !== lastTrackKey && lastDOMPos > 3 && now - pageMountedAt > 3000);
+                        if (clockRolledBackNearEnd || trackChangedWhilePlaying) {
+                            lastEndedAt = now;
+                            const endedPos = lastDOMPos;
+                            const endedDur = lastDOMDur;
+                            lastDOMPos = t.position;
+                            lastDOMDur = t.duration;
+                            lastEmittedState = 'idle';
+                            if (m.title) {
+                                lastMetaKey = m.title + '|' + m.artist + '|' + Math.round(m.duration);
+                                lastTrackKey = trackKey;
+                            }
+                            diag('检测到网页播放器自动切歌，触发 trackEnded (reason=' + (clockRolledBackNearEnd ? 'clock' : 'meta') + ', prevPos=' + endedPos + '/' + endedDur + ')');
+                            post('trackEnded', { position: endedPos, duration: endedDur });
+                            return;
+                        }
+                    }
+
                     emitMetaIfChanged(null);
                     emitStateIfChanged('playing');
                     if (t.duration > 0) {
@@ -576,8 +605,12 @@ public final class QQMusicWebRuntime: NSObject {
                     }
                 } else if (lastEmittedState === 'playing') {
                     if (lastDOMDur > 0 && lastDOMPos >= lastDOMDur - 2) {
-                        lastEmittedState = 'idle';
-                        post('trackEnded', { position: lastDOMPos, duration: lastDOMDur });
+                        const now = Date.now();
+                        if (now - lastEndedAt > 4000) {
+                            lastEndedAt = now;
+                            lastEmittedState = 'idle';
+                            post('trackEnded', { position: lastDOMPos, duration: lastDOMDur });
+                        }
                     } else {
                         emitStateIfChanged('paused');
                     }

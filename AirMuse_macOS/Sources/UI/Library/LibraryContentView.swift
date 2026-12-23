@@ -773,9 +773,22 @@ private final class DetailMarqueeTitleView: NSView {
     private var text: String = ""
     private let font = NSFont.systemFont(ofSize: 14.5, weight: .semibold)
     private let textColor = NSColor(calibratedWhite: 0.94, alpha: 1.0)
+    private let horizontalPadding: CGFloat = 14.0
     private var marqueeOffset: CGFloat = 0
-    private var delayRemaining: TimeInterval = 8.0
+    private var delayRemaining: TimeInterval = 2.0
     private var driverID: UUID?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+        layer?.masksToBounds = true
+    }
 
     isolated deinit {
         stopScrolling()
@@ -784,7 +797,7 @@ private final class DetailMarqueeTitleView: NSView {
     func setTitle(_ newTitle: String) {
         text = newTitle
         marqueeOffset = 0
-        delayRemaining = 8.0
+        delayRemaining = 2.0
         restartIfNeeded()
         needsDisplay = true
     }
@@ -795,7 +808,7 @@ private final class DetailMarqueeTitleView: NSView {
             driverID = nil
         }
         marqueeOffset = 0
-        delayRemaining = 8.0
+        delayRemaining = 2.0
         needsDisplay = true
     }
 
@@ -830,15 +843,16 @@ private final class DetailMarqueeTitleView: NSView {
             driverID = nil
         }
         marqueeOffset = 0
-        delayRemaining = 8.0
+        delayRemaining = 2.0
+        let clipW = max(0, bounds.width - horizontalPadding * 2)
         guard !MotionCoordinator.shared.isReduceMotionEnabled,
               window != nil,
               !isHiddenOrHasHiddenAncestor,
-              bounds.width > 12 else {
+              clipW > 12 else {
             return
         }
         let textW = measureWidth()
-        guard textW > bounds.width + 2.0 else { return }
+        guard textW > clipW + 2.0 else { return }
 
         let gap: CGFloat = 36.0
         let cycleSpan = textW + gap
@@ -869,6 +883,12 @@ private final class DetailMarqueeTitleView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard !text.isEmpty, bounds.width > 4, bounds.height > 4 else { return }
+        let clipRect = bounds.insetBy(dx: min(horizontalPadding, bounds.width * 0.25), dy: 0)
+        guard clipRect.width > 4 else { return }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: clipRect).addClip()
+
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: textColor
@@ -878,19 +898,32 @@ private final class DetailMarqueeTitleView: NSView {
         let y = (bounds.height - size.height) * 0.5
         let textW = ceil(size.width)
 
-        if textW <= bounds.width + 2.0 {
-            let x = (bounds.width - textW) * 0.5
+        if textW <= clipRect.width + 2.0 {
+            let x = clipRect.minX + (clipRect.width - textW) * 0.5
             attr.draw(at: NSPoint(x: x, y: y))
+        } else if MotionCoordinator.shared.isReduceMotionEnabled {
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            style.alignment = .left
+            let truncAttrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: textColor,
+                .paragraphStyle: style
+            ]
+            let drawRect = NSRect(x: clipRect.minX, y: y, width: clipRect.width, height: size.height + 2)
+            (text as NSString).draw(in: drawRect, withAttributes: truncAttrs)
         } else {
             let gap: CGFloat = 36.0
             let cycleSpan = textW + gap
-            let x1 = -marqueeOffset
+            let x1 = clipRect.minX - marqueeOffset
             attr.draw(at: NSPoint(x: x1, y: y))
             let x2 = x1 + cycleSpan
-            if x2 < bounds.width {
+            if x2 < clipRect.maxX {
                 attr.draw(at: NSPoint(x: x2, y: y))
             }
         }
+
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
