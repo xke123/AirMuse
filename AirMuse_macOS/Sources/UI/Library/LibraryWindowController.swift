@@ -211,7 +211,7 @@ open class LibraryWindowController: NSWindowController {
             if var detail = self.artistStack.last {
                 let artistRef = MediaResourceReference(
                     kind: .artist,
-                    providerID: self.currentDetailOrigin.providerID,
+                    providerID: detail.artist.providerID,
                     canonicalID: detail.artist.id,
                     title: detail.artist.name,
                     isLibrary: self.currentDetailIsLibrary
@@ -1555,7 +1555,12 @@ open class LibraryWindowController: NSWindowController {
             case 3:
                 return [SidebarCategory(id: "qq_radar_pending", title: "雷达电台")]
             case 4:
-                return [SidebarCategory(id: "qq_mine_pending", title: "我喜欢的音乐")]
+                return [
+                    SidebarCategory(id: "qq_mine_songs", title: "歌曲"),
+                    SidebarCategory(id: "qq_mine_albums", title: "专辑"),
+                    SidebarCategory(id: "qq_mine_playlists", title: "歌单"),
+                    SidebarCategory(id: "qq_mine_artists", title: "歌手")
+                ]
             default:
                 return []
             }
@@ -3084,7 +3089,7 @@ open class LibraryWindowController: NSWindowController {
             artworkURL: artworkURL,
             isFavorited: false,
             showInfoButton: true,
-            showFavoriteButton: !isQQMusic,
+            showFavoriteButton: true,
             showMoreButton: !isQQMusic,
             isCircularAvatar: isQQMusic,
             statsText: nil
@@ -3129,15 +3134,29 @@ open class LibraryWindowController: NSWindowController {
         let artistAccent: NSColor? = isQQMusic ? NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0) : nil
         topBar.setArtistMode(true, artistName: detail.artist.name, accentColor: artistAccent)
         let statsLine = isQQMusic ? detail.genreNames.joined(separator: " · ") : nil
+        let artistRef = MediaResourceReference(
+            kind: .artist,
+            providerID: detail.artist.providerID,
+            canonicalID: detail.artist.id,
+            title: detail.artist.name,
+            artworkURL: detail.artist.artworkURL,
+            isLibrary: currentDetailIsLibrary
+        )
+        let cachedFav = stateStore.state(for: artistRef).favorite.confirmedBool
+        let effectiveFav = cachedFav ?? detail.isFavorited
         artistSidebarHeader.configure(
             artworkURL: detail.artist.artworkURL,
-            isFavorited: detail.isFavorited,
+            isFavorited: effectiveFav,
             showInfoButton: true,
-            showFavoriteButton: !isQQMusic,
+            showFavoriteButton: true,
             showMoreButton: !isQQMusic,
             isCircularAvatar: isQQMusic,
             statsText: statsLine
         )
+        if isQQMusic {
+            let caps = mediaCapabilities(for: artistRef)
+            prefetchResourceStateIfNeeded(resource: artistRef, state: stateStore.state(for: artistRef), capabilities: caps)
+        }
         sidebar.setTopHeaderView(nil)
 
         let cats = detail.views.map { SidebarCategory(id: $0.id, title: $0.title) }
@@ -3316,14 +3335,16 @@ open class LibraryWindowController: NSWindowController {
 
     private func toggleArtistFavorite() {
         guard var detail = artistStack.last else { return }
-        let prevFav = detail.isFavorited
-        let nextFav = !prevFav
+        let isQQMusic = (detail.artist.providerID == ProviderID.qqMusic.rawValue) || (currentBrowsingProviderID == .qqMusic)
         let artistRef = MediaResourceReference(
             kind: .artist,
+            providerID: detail.artist.providerID,
             canonicalID: detail.artist.id,
             title: detail.artist.name,
             artworkURL: detail.artist.artworkURL
         )
+        let prevFav = stateStore.state(for: artistRef).favorite.confirmedBool ?? detail.isFavorited
+        let nextFav = !prevFav
         stateStore.seedKnownState(for: artistRef, favorite: prevFav)
 
         // Show pending visual state while preserving real rollback on failure
@@ -3342,7 +3363,12 @@ open class LibraryWindowController: NSWindowController {
                     self.artistStack[self.artistStack.count - 1] = latest
                     self.artistSidebarHeader.setFavorited(confirmed)
                 }
-                self.queueDockView.showFeedback(nextFav ? "已收藏艺人「\(detail.artist.name)」" : "已取消收藏「\(detail.artist.name)」")
+                self.invalidateQQMineCacheIfNeeded(providerID: detail.artist.providerID)
+                if isQQMusic {
+                    self.queueDockView.showFeedback(nextFav ? "已关注歌手「\(detail.artist.name)」" : "已取消关注「\(detail.artist.name)」")
+                } else {
+                    self.queueDockView.showFeedback(nextFav ? "已收藏艺人「\(detail.artist.name)」" : "已取消收藏「\(detail.artist.name)」")
+                }
             } catch {
                 if var latest = self.artistStack.last, latest.artist.id == expectedArtistID {
                     latest.isFavorited = prevFav
@@ -3350,7 +3376,7 @@ open class LibraryWindowController: NSWindowController {
                     self.artistSidebarHeader.setFavorited(prevFav)
                 }
                 AppLogger.shared.log(category: .error, level: .warn, message: "收藏艺人操作失败: \(error.localizedDescription)")
-                self.queueDockView.showFeedback("收藏艺人失败: \(error.localizedDescription)")
+                self.queueDockView.showFeedback(isQQMusic ? "关注歌手失败: \(error.localizedDescription)" : "收藏艺人失败: \(error.localizedDescription)")
             }
         }
     }
@@ -4049,19 +4075,22 @@ open class LibraryWindowController: NSWindowController {
     private func currentDetailResourceReference() -> MediaResourceReference {
         let sourceID = currentDetailOrigin.sourceID ?? ""
         let title = currentDetailOrigin.displayTitle
+        let pid = currentDetailOrigin.providerID
         switch currentDetailOrigin.kind {
         case .album:
             return MediaResourceReference(
                 kind: .album,
+                providerID: pid,
                 canonicalID: sourceID,
                 title: title,
                 artworkURL: currentDetailOrigin.artworkURL,
                 isLibrary: currentDetailOrigin.isLibrary
             )
         case .playlist:
-            let ownership = playlistOwnership(for: sourceID, isLibrary: currentDetailOrigin.isLibrary)
+            let ownership = playlistOwnership(for: sourceID, isLibrary: currentDetailOrigin.isLibrary, providerID: pid)
             return MediaResourceReference(
                 kind: .playlist(ownership),
+                providerID: pid,
                 canonicalID: sourceID,
                 title: title,
                 artworkURL: currentDetailOrigin.artworkURL,
@@ -4070,6 +4099,7 @@ open class LibraryWindowController: NSWindowController {
         case .station:
             return MediaResourceReference(
                 kind: .station,
+                providerID: pid,
                 canonicalID: sourceID,
                 title: title,
                 artworkURL: currentDetailOrigin.artworkURL,
@@ -4078,6 +4108,7 @@ open class LibraryWindowController: NSWindowController {
         default:
             return MediaResourceReference(
                 kind: .album,
+                providerID: pid,
                 canonicalID: sourceID,
                 title: title,
                 artworkURL: currentDetailOrigin.artworkURL,
@@ -4086,9 +4117,17 @@ open class LibraryWindowController: NSWindowController {
         }
     }
 
-    private func playlistOwnership(for id: String, isLibrary: Bool, explicit: PlaylistOwnership? = nil) -> PlaylistOwnership {
+    private func playlistOwnership(
+        for id: String,
+        isLibrary: Bool,
+        providerID: String = ProviderID.unknown.rawValue,
+        explicit: PlaylistOwnership? = nil
+    ) -> PlaylistOwnership {
         if let explicit, explicit != .unknown {
             return explicit
+        }
+        if providerID == ProviderID.qqMusic.rawValue && !id.hasPrefix("qq_radio:") {
+            return .platform
         }
         return .unknown
     }
@@ -4136,7 +4175,7 @@ open class LibraryWindowController: NSWindowController {
             let isLib = item.isLibrary ?? false
             let catID = item.catalogID ?? (!isLib ? plid : nil)
             let libID = item.libraryID ?? (isLib ? plid : nil)
-            let ownership = playlistOwnership(for: plid, isLibrary: isLib, explicit: item.playlistOwnership)
+            let ownership = playlistOwnership(for: plid, isLibrary: isLib, providerID: pid, explicit: item.playlistOwnership)
             return MediaResourceReference(
                 kind: .playlist(ownership),
                 providerID: pid,
@@ -4233,7 +4272,7 @@ open class LibraryWindowController: NSWindowController {
                 guard let self else { return }
                 let refreshed = await self.stateStore.refreshCapabilities(for: resource)
                 guard refreshed.isAuthenticated, refreshed.canSetFavorite else {
-                    self.queueDockView.showFeedback("请先登录 Apple Music 后再操作收藏")
+                    self.queueDockView.showFeedback("请先登录 \(self.currentBrowsingProviderID.displayName) 后再操作收藏")
                     return
                 }
                 let latestState = self.stateStore.state(for: resource)
@@ -4337,7 +4376,18 @@ open class LibraryWindowController: NSWindowController {
                     let outcome = try await self.stateStore.setFavoriteWithOutcome(resource, enabled: true)
                     switch outcome {
                     case .confirmed(_, let msg):
-                        self.queueDockView.showFeedback(msg ?? "已收藏：\(resource.title)")
+                        self.invalidateQQMineCacheIfNeeded(providerID: resource.providerID)
+                        let fallback: String
+                        if resource.providerID == ProviderID.qqMusic.rawValue {
+                            switch resource.kind {
+                            case .song, .queueEntry: fallback = "已添加到我喜欢：\(resource.title)"
+                            case .artist: fallback = "已关注歌手：\(resource.title)"
+                            default: fallback = "已收藏：\(resource.title)"
+                            }
+                        } else {
+                            fallback = "已收藏：\(resource.title)"
+                        }
+                        self.queueDockView.showFeedback(msg ?? fallback)
                     case .reconciledDifferent(_, let actual):
                         self.queueDockView.showFeedback(actual ? "收藏状态已同步：已收藏" : "收藏未生效：\(resource.title)")
                     case .unknownOutcome(_, let msg):
@@ -4357,7 +4407,18 @@ open class LibraryWindowController: NSWindowController {
                     let outcome = try await self.stateStore.setFavoriteWithOutcome(resource, enabled: false)
                     switch outcome {
                     case .confirmed(_, let msg):
-                        self.queueDockView.showFeedback(msg ?? "已取消收藏：\(resource.title)")
+                        self.invalidateQQMineCacheIfNeeded(providerID: resource.providerID)
+                        let fallback: String
+                        if resource.providerID == ProviderID.qqMusic.rawValue {
+                            switch resource.kind {
+                            case .song, .queueEntry: fallback = "已取消喜欢：\(resource.title)"
+                            case .artist: fallback = "已取消关注：\(resource.title)"
+                            default: fallback = "已取消收藏：\(resource.title)"
+                            }
+                        } else {
+                            fallback = "已取消收藏：\(resource.title)"
+                        }
+                        self.queueDockView.showFeedback(msg ?? fallback)
                     case .reconciledDifferent(_, let actual):
                         self.queueDockView.showFeedback(actual ? "取消收藏未生效：\(resource.title)" : "收藏状态已同步：已取消收藏")
                     case .unknownOutcome(_, let msg):
@@ -4700,6 +4761,25 @@ open class LibraryWindowController: NSWindowController {
         alert.addButton(withTitle: "从资料库移除")
         alert.addButton(withTitle: "取消")
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func invalidateQQMineCacheIfNeeded(providerID: String) {
+        guard providerID == ProviderID.qqMusic.rawValue else { return }
+        let mineRoute = BrowseRoute(
+            providerID: .qqMusic,
+            scope: .library(accountID: "", region: nil),
+            kind: .tab(id: "mine")
+        )
+        loadedBrowsePages.removeValue(forKey: mineRoute)
+        loadedEditorialSections.removeValue(forKey: 4)
+        if currentBrowsingProviderID == .qqMusic,
+           activeTabIndex == 4,
+           !topBar.isSearchMode,
+           !topBar.isArtistMode,
+           !topBar.isSubPageMode,
+           !contentView.isDetailVisible {
+            loadCurrentCategory(forceRefresh: true)
+        }
     }
 
     // MARK: - Utilities & Sample Fallbacks

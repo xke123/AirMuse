@@ -418,8 +418,24 @@ public enum MediaAction: Sendable, Equatable {
         case .addToLibrary: return "添加到资料库"
         case .removeFromLibrary: return "从资料库移除"
         case .libraryStatusPlaceholder(let title): return title
-        case .favorite: return "收藏"
-        case .unfavorite: return "取消收藏"
+        case .favorite(let resource):
+            if resource.providerID == ProviderID.qqMusic.rawValue {
+                switch resource.kind {
+                case .song, .queueEntry: return "添加到我喜欢"
+                case .artist: return "关注歌手"
+                default: return "收藏"
+                }
+            }
+            return "收藏"
+        case .unfavorite(let resource):
+            if resource.providerID == ProviderID.qqMusic.rawValue {
+                switch resource.kind {
+                case .song, .queueEntry: return "取消喜欢"
+                case .artist: return "取消关注"
+                default: return "取消收藏"
+                }
+            }
+            return "取消收藏"
         case .favoriteStatusPlaceholder(let title): return title
         case .originStatusPlaceholder(let title): return title
         case .startSongStation: return "歌曲电台"
@@ -446,8 +462,24 @@ public enum MediaAction: Sendable, Equatable {
         case .addToLibrary: return "plus.circle"
         case .removeFromLibrary: return "checkmark.circle.fill"
         case .libraryStatusPlaceholder: return "ellipsis.circle"
-        case .favorite: return "star"
-        case .unfavorite: return "star.fill"
+        case .favorite(let resource):
+            if resource.providerID == ProviderID.qqMusic.rawValue {
+                switch resource.kind {
+                case .song, .queueEntry: return "heart"
+                case .artist: return "person.badge.plus"
+                default: return "star"
+                }
+            }
+            return "star"
+        case .unfavorite(let resource):
+            if resource.providerID == ProviderID.qqMusic.rawValue {
+                switch resource.kind {
+                case .song, .queueEntry: return "heart.fill"
+                case .artist: return "person.badge.minus"
+                default: return "star.fill"
+                }
+            }
+            return "star.fill"
         case .favoriteStatusPlaceholder: return "ellipsis.circle"
         case .originStatusPlaceholder: return "ellipsis.circle"
         case .startSongStation: return "dot.radiowaves.left.and.right"

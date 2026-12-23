@@ -12,7 +12,7 @@ public enum QQMusicCookieAuth: Sendable {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
 
     private static let sessionKeyNames = ["qqmusic_key", "qm_keyst", "p_skey"]
-    private static let identityKeyNames = ["uin", "wxuin", "euin", "psrf_qqopenid", "psrf_qqunionid", "o_cookie"]
+    private static let identityKeyNames = ["uin", "qqmusic_uin", "wxuin", "euin", "psrf_qqopenid", "psrf_qqunionid", "o_cookie"]
 
     /// Parses a raw HTTP `Cookie` header (with or without leading `Cookie:`).
     public static func parseCookieHeader(_ raw: String) -> [String: String] {
@@ -70,6 +70,54 @@ public enum QQMusicCookieAuth: Sendable {
             return raw
         }
         return nil
+    }
+
+    /// Extracts the active QQ Music session key (`qm_keyst` -> `qqmusic_key` -> `p_skey`).
+    public static func sessionKey(from cookieMap: [String: String]) -> String? {
+        for key in ["qm_keyst", "qqmusic_key", "p_skey"] {
+            guard let val = cookieMap[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !val.isEmpty, val != "0" else {
+                continue
+            }
+            return val
+        }
+        return nil
+    }
+
+    /// Computes QQ Music's DJB/hash33 `g_tk` token from a session key.
+    public static func hash33(for value: String, seed: Int64 = 5381) -> Int {
+        var h = seed
+        for codeUnit in value.utf16 {
+            h = h &+ (h << 5) &+ Int64(codeUnit)
+        }
+        return Int(h & 0x7fffffff)
+    }
+
+    /// Computes `g_tk` / `g_tk_new_20200303` from a parsed cookie dictionary.
+    public static func gTK(from cookieMap: [String: String]) -> Int {
+        guard let key = sessionKey(from: cookieMap) else { return 5381 }
+        return hash33(for: key)
+    }
+
+    /// Returns `"1"` for WeChat login and `"2"` for QQ login.
+    public static func tmeLoginType(from cookieMap: [String: String]) -> String {
+        if let wxuin = cookieMap["wxuin"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !wxuin.isEmpty, wxuin != "0" {
+            return "1"
+        }
+        if let key = sessionKey(from: cookieMap), key.hasPrefix("W_X") {
+            return "1"
+        }
+        return "2"
+    }
+
+    /// Returns the encrypted UIN (`euin`) cookie if present.
+    public static func encryptUin(from cookieMap: [String: String]) -> String? {
+        guard let val = cookieMap["euin"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !val.isEmpty, val != "0" else {
+            return nil
+        }
+        return val
     }
 
     /// Returns a concise display name for the logged-in QQ Music account.

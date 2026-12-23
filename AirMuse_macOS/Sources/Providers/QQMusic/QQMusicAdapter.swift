@@ -10,12 +10,13 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
     public let descriptor: PlatformDescriptor
     public let provider: QQMusicProvider
     public let webClient: QQMusicWebClient?
+    private let qqMutationProvider: QQMusicMutationProvider?
     private let engineFactory: @Sendable () async -> any PlaybackEngineProtocol
 
     public var catalogProvider: (any MusicCatalogProvider)? { nil }
     public var libraryProvider: (any MusicLibraryProvider)? { nil }
     public var searchProvider: (any MusicSearchProvider)? { nil }
-    public var mutationProvider: (any MediaResourceMutationProvider)? { nil }
+    public var mutationProvider: (any MediaResourceMutationProvider)? { qqMutationProvider }
     public var authProvider: (any MusicAuthenticationProvider)? { provider }
     public var browseProvider: (any PlatformBrowseProvider)? { self }
     public var lyricsProvider: (any MusicLyricsProvider)? { nil }
@@ -30,6 +31,7 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
     ) {
         self.provider = provider
         self.webClient = webClient
+        self.qqMutationProvider = webClient.map { QQMusicMutationProvider(webClient: $0) }
         self.descriptor = descriptor
         self.engineFactory = engineFactory
     }
@@ -67,13 +69,7 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
                 return QQMusicHomeParser.parseRadioListPage(radioData, route: route, scope: scope)
 
             case "mine", "library":
-                return BrowsePageModel(
-                    route: route,
-                    title: "我的",
-                    sections: [
-                        BrowseSectionModel(id: "qq_mine_pending", title: "我喜欢的音乐", items: [])
-                    ]
-                )
+                return try await fetchMinePage(client: client, route: route, scope: scope)
 
             default:
                 throw CoreError.unsupported("QQ 音乐暂未开放该浏览栏目: \(tabID)")
@@ -220,6 +216,30 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
                 )
             }
 
+            if id == "qq_mine:songs" {
+                let data = try await client.fetchMineLikedSongsData(offset: 0, count: 60)
+                let sec = QQMusicHomeParser.parseMineLikedSongsPage(data, offset: 0, scope: scope)
+                return BrowsePageModel(route: route, title: "歌曲", sections: [sec])
+            }
+
+            if id == "qq_mine:albums" {
+                let data = try await client.fetchMineCollectedAlbumsData(offset: 0, size: 30)
+                let sec = QQMusicHomeParser.parseMineCollectedAlbumsPage(data, offset: 0, scope: scope)
+                return BrowsePageModel(route: route, title: "专辑", sections: [sec])
+            }
+
+            if id == "qq_mine:playlists" {
+                let data = try await client.fetchMinePlaylistsBundleData(favOffset: 0, favSize: 50)
+                let sec = QQMusicHomeParser.parseMinePlaylistsSection(data, scope: scope)
+                return BrowsePageModel(route: route, title: "歌单", sections: [sec])
+            }
+
+            if id == "qq_mine:artists" {
+                let data = try await client.fetchMineFollowedSingersData(offset: 0, size: 30)
+                let sec = QQMusicHomeParser.parseMineFollowedSingersPage(data, offset: 0, scope: scope)
+                return BrowsePageModel(route: route, title: "歌手", sections: [sec])
+            }
+
             return BrowsePageModel(route: route, title: title ?? id, sections: [])
 
         case .search(let query, _, _):
@@ -322,6 +342,38 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
         )
     }
 
+    private func fetchMinePage(
+        client: QQMusicWebClient,
+        route: BrowseRoute,
+        scope: ResourceScope
+    ) async throws -> BrowsePageModel {
+        let likedData = try await client.fetchMineLikedSongsData(offset: 0, count: 60)
+        let songsSection = QQMusicHomeParser.parseMineLikedSongsPage(likedData, offset: 0, scope: scope)
+        let albumsSection = BrowseSectionModel(
+            id: "qq_mine_albums",
+            title: "专辑",
+            items: [],
+            lazyRoute: BrowseRoute(providerID: .qqMusic, scope: scope, kind: .section(id: "qq_mine:albums", title: "专辑"))
+        )
+        let playlistsSection = BrowseSectionModel(
+            id: "qq_mine_playlists",
+            title: "歌单",
+            items: [],
+            lazyRoute: BrowseRoute(providerID: .qqMusic, scope: scope, kind: .section(id: "qq_mine:playlists", title: "歌单"))
+        )
+        let artistsSection = BrowseSectionModel(
+            id: "qq_mine_artists",
+            title: "歌手",
+            items: [],
+            lazyRoute: BrowseRoute(providerID: .qqMusic, scope: scope, kind: .section(id: "qq_mine:artists", title: "歌手"))
+        )
+        return BrowsePageModel(
+            route: route,
+            title: "我的",
+            sections: [songsSection, albumsSection, playlistsSection, artistsSection]
+        )
+    }
+
     private static func discoverChips(scope: ResourceScope, selectedID: String = "charts") -> [BrowseChipModel] {
         let entries: [(String, String)] = [
             ("排行榜", "charts"),
@@ -370,6 +422,21 @@ public final class QQMusicAdapter: PlatformAdapter, PlatformBrowseProvider, @unc
                 scope: cursor.scope,
                 routeFingerprint: cursor.routeFingerprint
             )
+        }
+        if token.hasPrefix("qq_mine_songs:"),
+           let offset = Int(token.dropFirst("qq_mine_songs:".count)) {
+            let data = try await client.fetchMineLikedSongsData(offset: offset, count: 60)
+            return QQMusicHomeParser.parseMineLikedSongsPage(data, offset: offset, scope: cursor.scope)
+        }
+        if token.hasPrefix("qq_mine_albums:"),
+           let offset = Int(token.dropFirst("qq_mine_albums:".count)) {
+            let data = try await client.fetchMineCollectedAlbumsData(offset: offset, size: 30)
+            return QQMusicHomeParser.parseMineCollectedAlbumsPage(data, offset: offset, scope: cursor.scope)
+        }
+        if token.hasPrefix("qq_mine_artists:"),
+           let offset = Int(token.dropFirst("qq_mine_artists:".count)) {
+            let data = try await client.fetchMineFollowedSingersData(offset: offset, size: 30)
+            return QQMusicHomeParser.parseMineFollowedSingersPage(data, offset: offset, scope: cursor.scope)
         }
         throw CoreError.invalidCursor
     }
@@ -458,11 +525,11 @@ public final class QQMusicAdapterFactory: PlatformAdapterFactory, @unchecked Sen
         ],
         capabilities: MusicProviderCapabilities(
             canBrowseCatalog: true,
-            canBrowseLibrary: false,
+            canBrowseLibrary: true,
             canSearch: true,
             canFetchLyrics: false,
             catalogSearch: .supported,
-            libraryAccess: .unsupported,
+            libraryAccess: .requiresAuthorization,
             playback: .requiresAuthorization,
             lyricsAccess: .unsupported,
             radioStations: .unsupported,
@@ -483,5 +550,170 @@ public final class QQMusicAdapterFactory: PlatformAdapterFactory, @unchecked Sen
 
     public func makeAdapter() async -> any PlatformAdapter {
         await adapterBuilder()
+    }
+}
+
+// MARK: - QQMusicMutationProvider
+
+public actor QQMusicMutationProvider: MediaResourceMutationProvider {
+    private let webClient: QQMusicWebClient
+
+    public init(webClient: QQMusicWebClient) {
+        self.webClient = webClient
+    }
+
+    public func mediaActionCapabilities(for resource: MediaResourceReference) async -> MediaActionCapabilities {
+        let isAuth = await webClient.hasAuthenticatedSession()
+        let supportsFavorite: Bool
+        switch resource.kind {
+        case .song, .queueEntry, .album, .artist:
+            supportsFavorite = true
+        case .playlist(let ownership):
+            let id = resource.catalogID ?? resource.canonicalID
+            supportsFavorite = ownership != .personal && !id.hasPrefix("qq_radio:")
+        case .station:
+            supportsFavorite = false
+        }
+        return MediaActionCapabilities(
+            isAuthenticated: isAuth,
+            canPlay: true,
+            canReadLibraryMembership: false,
+            canAddToLibrary: false,
+            canRemoveFromLibrary: false,
+            canReadFavorite: isAuth && supportsFavorite,
+            canSetFavorite: isAuth && supportsFavorite,
+            canStartSongStation: false,
+            canStartArtistStation: false,
+            canReorderQueue: true,
+            canRemoveFromQueue: true
+        )
+    }
+
+    public func fetchResourceState(_ resource: MediaResourceReference) async throws -> MediaResourceState {
+        let map = try await fetchResourceStates(for: [resource])
+        return map[resource.normalizedKey] ?? .unknown
+    }
+
+    public func fetchResourceStates(for resources: [MediaResourceReference]) async throws -> [String: MediaResourceState] {
+        guard !resources.isEmpty else { return [:] }
+        guard await webClient.hasAuthenticatedSession() else { return [:] }
+
+        var songRefs: [MediaResourceReference] = []
+        var albumRefs: [MediaResourceReference] = []
+        var playlistRefs: [MediaResourceReference] = []
+        var artistRefs: [MediaResourceReference] = []
+
+        for r in resources {
+            switch r.kind {
+            case .song, .queueEntry:
+                songRefs.append(r)
+            case .album:
+                albumRefs.append(r)
+            case .playlist(let ownership):
+                let id = r.catalogID ?? r.canonicalID
+                if ownership != .personal && !id.hasPrefix("qq_radio:") {
+                    playlistRefs.append(r)
+                }
+            case .artist:
+                artistRefs.append(r)
+            case .station:
+                break
+            }
+        }
+
+        var result: [String: MediaResourceState] = [:]
+
+        if !songRefs.isEmpty {
+            let mids = songRefs.map { $0.catalogID ?? $0.canonicalID }
+            if let statuses = try? await webClient.querySongFavoriteStatuses(songMids: mids) {
+                for r in songRefs {
+                    let id = r.catalogID ?? r.canonicalID
+                    if let fav = statuses[id] {
+                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
+                    }
+                }
+            }
+        }
+
+        if !albumRefs.isEmpty {
+            let mids = albumRefs.map { $0.catalogID ?? $0.canonicalID }
+            if let statuses = try? await webClient.queryAlbumFavoriteStatuses(albumMids: mids) {
+                for r in albumRefs {
+                    let id = r.catalogID ?? r.canonicalID
+                    if let fav = statuses[id] {
+                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
+                    }
+                }
+            }
+        }
+
+        if !playlistRefs.isEmpty {
+            let ids = playlistRefs.map { $0.catalogID ?? $0.canonicalID }
+            if let statuses = try? await webClient.queryPlaylistFavoriteStatuses(playlistIDs: ids) {
+                for r in playlistRefs {
+                    let id = r.catalogID ?? r.canonicalID
+                    if let fav = statuses[id] {
+                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
+                    }
+                }
+            }
+        }
+
+        if !artistRefs.isEmpty {
+            let mids = artistRefs.map { $0.catalogID ?? $0.canonicalID }
+            if let statuses = try? await webClient.querySingerFollowStatuses(singerMids: mids) {
+                for r in artistRefs {
+                    let id = r.catalogID ?? r.canonicalID
+                    if let fav = statuses[id] {
+                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
+                    }
+                }
+            }
+        }
+
+        return result
+    }
+
+    public func addToLibrary(_ resource: MediaResourceReference) async throws -> MediaMutationReceipt {
+        throw MediaActionError.unsupportedCapability("QQ 音乐请使用喜欢、收藏或关注操作")
+    }
+
+    public func removeFromLibrary(_ resource: MediaResourceReference) async throws -> MediaMutationReceipt {
+        throw MediaActionError.unsupportedCapability("QQ 音乐请使用取消喜欢、取消收藏或取消关注操作")
+    }
+
+    public func setFavorite(_ resource: MediaResourceReference, enabled: Bool) async throws -> MediaMutationReceipt {
+        let id = resource.catalogID ?? resource.canonicalID
+        switch resource.kind {
+        case .song, .queueEntry:
+            try await webClient.setSongFavorite(songMid: id, enabled: enabled)
+            return MediaMutationReceipt(
+                state: MediaResourceState(libraryMembership: .unknown, favorite: .known(enabled)),
+                message: enabled ? "已添加到我喜欢：\(resource.title)" : "已取消喜欢：\(resource.title)"
+            )
+        case .album:
+            try await webClient.setAlbumFavorite(albumMid: id, enabled: enabled)
+            return MediaMutationReceipt(
+                state: MediaResourceState(libraryMembership: .unknown, favorite: .known(enabled)),
+                message: enabled ? "已收藏专辑：\(resource.title)" : "已取消收藏专辑：\(resource.title)"
+            )
+        case .playlist(let ownership):
+            guard ownership != .personal, !id.hasPrefix("qq_radio:") else {
+                throw MediaActionError.unsupportedCapability("该歌单不支持收藏操作")
+            }
+            try await webClient.setPlaylistFavorite(playlistID: id, enabled: enabled)
+            return MediaMutationReceipt(
+                state: MediaResourceState(libraryMembership: .unknown, favorite: .known(enabled)),
+                message: enabled ? "已收藏歌单：\(resource.title)" : "已取消收藏歌单：\(resource.title)"
+            )
+        case .artist:
+            try await webClient.setSingerFollow(singerMid: id, enabled: enabled)
+            return MediaMutationReceipt(
+                state: MediaResourceState(libraryMembership: .unknown, favorite: .known(enabled)),
+                message: enabled ? "已关注歌手：\(resource.title)" : "已取消关注：\(resource.title)"
+            )
+        case .station:
+            throw MediaActionError.unsupportedCapability("电台不支持收藏操作")
+        }
     }
 }
