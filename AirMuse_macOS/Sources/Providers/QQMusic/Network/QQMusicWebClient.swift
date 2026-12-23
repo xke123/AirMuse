@@ -30,19 +30,18 @@ public actor QQMusicWebClient {
         try await fetchHTML(urlString: "\(QQMusicCookieAuth.origin)/n/ryqq/playlist/\(playlistID)")
     }
 
-    /// Fetches playlists for a homepage / plaza category tag via `playlist.PlayListPlazaServer.get_playlist_by_category`.
+    /// Fetches playlists for a homepage / plaza category tag via `music.playlist.PlayListCategory.get_category_content`.
     public func fetchPlaylistsByCategoryData(categoryID: Int, page: Int = 1, size: Int = 30) async throws -> Data {
         let payload: [String: Any] = [
             "comm": ["ct": 24, "cv": 0],
             "req": [
-                "module": "playlist.PlayListPlazaServer",
-                "method": "get_playlist_by_category",
+                "module": "music.playlist.PlayListCategory",
+                "method": "get_category_content",
                 "param": [
-                    "id": categoryID,
-                    "curPage": max(1, page),
+                    "category_id": categoryID,
                     "size": size,
-                    "order": 5,
-                    "titleid": categoryID
+                    "caller": "0",
+                    "page": max(0, page - 1)
                 ]
             ]
         ]

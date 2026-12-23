@@ -23,9 +23,16 @@ public enum BrandLogoRenderer {
 
     /// Builds a monochrome macOS menu bar template `NSImage` for the Music.Log 3-element mark.
     public static func makeMenuBarTemplateImage(pointSize: CGFloat = 18.0) -> NSImage {
+        makeMusicLogTemplateImage(pointSize: pointSize, origin: cropOrigin, span: cropSpan)
+    }
+
+    /// Builds a monochrome template `NSImage` for the Music.Log 3-element app mark with balanced square padding.
+    public static func makeAppLogoTemplateImage(pointSize: CGFloat = 64.0) -> NSImage {
+        makeMusicLogTemplateImage(pointSize: pointSize, origin: 0.0, span: 1024.0)
+    }
+
+    private static func makeMusicLogTemplateImage(pointSize: CGFloat, origin: CGFloat, span: CGFloat) -> NSImage {
         let size = NSSize(width: pointSize, height: pointSize)
-        let origin = cropOrigin
-        let span = cropSpan
         let image = NSImage(size: size, flipped: true) { _ in
             let scale = pointSize / span
             func mapPoint(_ x: CGFloat, _ y: CGFloat) -> CGPoint {

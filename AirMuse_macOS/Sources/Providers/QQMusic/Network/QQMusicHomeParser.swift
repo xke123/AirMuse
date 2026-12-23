@@ -136,11 +136,20 @@ public enum QQMusicHomeParser: Sendable {
     public static func parsePlaylistsByCategoryData(_ data: Data, scope: ResourceScope) -> [MediaCardModel] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let req = root["req"] as? [String: Any],
-              let body = req["data"] as? [String: Any],
-              let list = body["v_playlist"] as? [[String: Any]] else {
+              let body = req["data"] as? [String: Any] else {
             return []
         }
-        return list.compactMap { parsePlaylistCard(from: $0, scope: scope) }
+        if let content = body["content"] as? [String: Any],
+           let items = content["v_item"] as? [[String: Any]] {
+            return items.compactMap { entry -> MediaCardModel? in
+                let dict = (entry["basic"] as? [String: Any]) ?? entry
+                return parsePlaylistCard(from: dict, scope: scope)
+            }
+        }
+        if let list = body["v_playlist"] as? [[String: Any]] {
+            return list.compactMap { parsePlaylistCard(from: $0, scope: scope) }
+        }
+        return []
     }
 
     public static func parseNewSongsData(_ data: Data, scope: ResourceScope) -> [MediaCardModel] {
@@ -411,6 +420,8 @@ public enum QQMusicHomeParser: Sendable {
             }
             let groupID = "qq_pl_grp_\(gIdx)"
             for item in items {
+                let source = (item["source"] as? Int) ?? (item["source"] as? NSNumber)?.intValue ?? 0
+                guard source == 0 else { continue }
                 let tagID = (item["id"] as? Int) ?? (item["id"] as? NSNumber)?.intValue ?? 0
                 let name = ((item["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard tagID > 0, !name.isEmpty, seenTagIDs.insert(tagID).inserted else { continue }
@@ -1284,6 +1295,20 @@ public enum QQMusicHomeParser: Sendable {
             intervalSeconds = 0
         }
 
+        let payDict = dict["pay"] as? [String: Any]
+        let payPlayRaw = payDict?["pay_play"] ?? payDict?["payplay"]
+        let payPlay: Int
+        if let n = payPlayRaw as? Int {
+            payPlay = n
+        } else if let n = payPlayRaw as? NSNumber {
+            payPlay = n.intValue
+        } else if let s = payPlayRaw as? String, let n = Int(s) {
+            payPlay = n
+        } else {
+            payPlay = 0
+        }
+        let isVIP = payPlay > 0
+
         return MusicTrack(
             id: trimmedMid,
             title: title,
@@ -1291,6 +1316,7 @@ public enum QQMusicHomeParser: Sendable {
             albumTitle: albumTitle,
             durationMs: max(0, intervalSeconds * 1000),
             artworkURL: artworkURL,
+            isVIP: isVIP,
             providerID: ProviderID.qqMusic.rawValue,
             providerTrackID: trimmedMid,
             albumID: albumMid.isEmpty ? nil : albumMid,
@@ -1420,10 +1446,15 @@ public enum QQMusicHomeParser: Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
 
+        let coverDict = dict["cover"] as? [String: Any]
         let rawImgCandidate = (dict["imgurl"] as? String)
             ?? (dict["cover_url_big"] as? String)
             ?? (dict["cover_url_medium"] as? String)
             ?? (dict["cover_url_small"] as? String)
+            ?? (coverDict?["medium_url"] as? String)
+            ?? (coverDict?["big_url"] as? String)
+            ?? (coverDict?["default_url"] as? String)
+            ?? (coverDict?["small_url"] as? String)
             ?? ""
         let trimmedImg = rawImgCandidate.trimmingCharacters(in: .whitespacesAndNewlines)
         var artworkURL: URL?
@@ -1444,6 +1475,12 @@ public enum QQMusicHomeParser: Sendable {
         } else if let n = dict["access_num"] as? Int {
             listenCount = Int64(n)
         } else if let n = dict["access_num"] as? NSNumber {
+            listenCount = n.int64Value
+        } else if let n = dict["play_cnt"] as? Int64 {
+            listenCount = n
+        } else if let n = dict["play_cnt"] as? Int {
+            listenCount = Int64(n)
+        } else if let n = dict["play_cnt"] as? NSNumber {
             listenCount = n.int64Value
         } else {
             listenCount = 0

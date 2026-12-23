@@ -10,6 +10,11 @@ private class FlippedStackView: NSStackView {
     override var isFlipped: Bool { true }
 }
 
+private final class LyricsSearchFloatingPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Synced lyrics presentation view with M18 time-anchored spring scrolling (320ms),
 /// out-of-order line normalization, seek jump snap, manual-scroll pause with resume pill,
 /// and dedicated single-line soft-halo mini-lyrics mode.
@@ -49,6 +54,8 @@ open class LyricsView: NSView {
 
     private var scrollDriverID: UUID?
     private var scrollTicket: MotionTicket?
+    private var searchFloatingPanel: LyricsSearchFloatingPanel?
+    private var searchPanelKeyMonitor: Any?
 
     public override var mouseDownCanMoveWindow: Bool { false }
 
@@ -63,6 +70,7 @@ open class LyricsView: NSView {
     }
 
     isolated deinit {
+        dismissSearchFloatingPanel()
         stopScrollDriver()
         MotionCoordinator.shared.cancelAll(owner: lyricsMotionID)
         NotificationCenter.default.removeObserver(self)
@@ -184,11 +192,119 @@ open class LyricsView: NSView {
         needsLayout = true
 
         if targetVisible {
+            if window != nil {
+                presentSearchFloatingPanel()
+            }
             if loadedSearchTrackKey != currentDocument.trackKey || searchResultsPanel.displayedCandidates.isEmpty {
                 searchResultsPanel.setLoading(true)
                 onRequestSearchCandidates?(nil, false)
             }
+        } else {
+            dismissSearchFloatingPanel()
         }
+    }
+
+    private func computeSearchFloatingPanelFrame(in parentWindow: NSWindow) -> NSRect {
+        let barH: CGFloat = 32
+        let anchorLocal = NSRect(x: 8, y: barH + 6, width: max(220, bounds.width - 16), height: 1)
+        let anchorInWindow = convert(anchorLocal, to: nil)
+        let anchorInScreen = parentWindow.convertToScreen(anchorInWindow)
+        let visibleFrame = parentWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? parentWindow.frame
+
+        let panelW = max(260, anchorInScreen.width)
+        let maxAvailH = max(180, visibleFrame.height - 24)
+        let panelH = min(320, maxAvailH)
+
+        var originX = anchorInScreen.minX
+        originX = max(visibleFrame.minX + 8, min(originX, visibleFrame.maxX - panelW - 8))
+
+        var originY = anchorInScreen.minY
+        if originY + panelH > visibleFrame.maxY - 8 {
+            originY = max(visibleFrame.minY + 8, visibleFrame.maxY - panelH - 8)
+        }
+        if originY < visibleFrame.minY + 8 {
+            originY = visibleFrame.minY + 8
+        }
+        return NSRect(x: round(originX), y: round(originY), width: round(panelW), height: round(panelH))
+    }
+
+    private func presentSearchFloatingPanel() {
+        guard let parentWindow = window else { return }
+        let frame = computeSearchFloatingPanelFrame(in: parentWindow)
+
+        let panel: LyricsSearchFloatingPanel
+        if let existing = searchFloatingPanel {
+            panel = existing
+        } else {
+            let created = LyricsSearchFloatingPanel(
+                contentRect: frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
+            created.isOpaque = false
+            created.backgroundColor = .clear
+            created.hasShadow = true
+            created.hidesOnDeactivate = false
+            created.isReleasedWhenClosed = false
+            created.collectionBehavior = parentWindow.collectionBehavior
+            searchFloatingPanel = created
+            panel = created
+        }
+
+        if searchResultsPanel.superview !== panel.contentView {
+            searchResultsPanel.removeFromSuperview()
+            searchResultsPanel.frame = NSRect(origin: .zero, size: frame.size)
+            searchResultsPanel.autoresizingMask = [.width, .height]
+            panel.contentView = searchResultsPanel
+        }
+        panel.setFrame(frame, display: true)
+        searchResultsPanel.isHidden = false
+        searchResultsPanel.needsLayout = true
+
+        if panel.parent !== parentWindow {
+            panel.parent?.removeChildWindow(panel)
+            parentWindow.addChildWindow(panel, ordered: .above)
+        }
+        panel.makeKeyAndOrderFront(nil)
+
+        if searchPanelKeyMonitor == nil {
+            searchPanelKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.isSearchPanelVisible, event.keyCode == 53 else { return event }
+                self.setSearchPanelVisible(false)
+                return nil
+            }
+        }
+    }
+
+    private func updateSearchFloatingPanelFrame() {
+        guard isSearchPanelVisible, let panel = searchFloatingPanel, let parentWindow = window else { return }
+        let frame = computeSearchFloatingPanelFrame(in: parentWindow)
+        if abs(panel.frame.origin.x - frame.origin.x) > 0.5
+            || abs(panel.frame.origin.y - frame.origin.y) > 0.5
+            || abs(panel.frame.width - frame.width) > 0.5
+            || abs(panel.frame.height - frame.height) > 0.5 {
+            panel.setFrame(frame, display: true)
+        }
+    }
+
+    private func dismissSearchFloatingPanel() {
+        if let monitor = searchPanelKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            searchPanelKeyMonitor = nil
+        }
+        if let panel = searchFloatingPanel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            panel.contentView = nil
+            searchFloatingPanel = nil
+        }
+        if searchResultsPanel.superview !== self {
+            searchResultsPanel.removeFromSuperview()
+            searchResultsPanel.autoresizingMask = []
+            addSubview(searchResultsPanel)
+        }
+        searchResultsPanel.isHidden = true
     }
 
     public func updateTrackMetadata(title: String, artist: String) {
@@ -240,7 +356,7 @@ open class LyricsView: NSView {
             stopScrollDriver()
             resumeFollowButton.isHidden = true
             isSearchPanelVisible = false
-            searchResultsPanel.isHidden = true
+            dismissSearchFloatingPanel()
             updateSearchResultsButtonStyle()
         }
         needsLayout = true
@@ -253,6 +369,9 @@ open class LyricsView: NSView {
         if mini == true {
             stopScrollDriver()
             resumeFollowButton.isHidden = true
+            if isSearchPanelVisible {
+                setSearchPanelVisible(false)
+            }
         }
         needsLayout = true
         if mini ?? isMiniMode {
@@ -263,6 +382,18 @@ open class LyricsView: NSView {
     open override func viewDidHide() {
         super.viewDidHide()
         stopScrollDriver()
+        if isSearchPanelVisible {
+            setSearchPanelVisible(false)
+        }
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            dismissSearchFloatingPanel()
+        } else if isSearchPanelVisible {
+            presentSearchFloatingPanel()
+        }
     }
 
     open override func layout() {
@@ -276,7 +407,11 @@ open class LyricsView: NSView {
             scrollView.isHidden = true
             statusLabel.isHidden = true
             resumeFollowButton.isHidden = true
-            searchResultsPanel.isHidden = true
+            if isSearchPanelVisible {
+                setSearchPanelVisible(false)
+            } else {
+                searchResultsPanel.isHidden = true
+            }
             let sidePad = min(48.0 * s, bounds.width * 0.2)
             miniLyricView.frame = NSRect(x: sidePad, y: 0, width: max(20, bounds.width - sidePad * 2), height: bounds.height)
             return
@@ -291,13 +426,17 @@ open class LyricsView: NSView {
         let btnH: CGFloat = 22
         resumeFollowButton.frame = NSRect(x: bounds.width - btnW - 12, y: barH + 8, width: btnW, height: btnH)
 
-        searchResultsPanel.frame = NSRect(
-            x: 8,
-            y: barH + 6,
-            width: max(60, bounds.width - 16),
-            height: max(40, bounds.height - barH - 10)
-        )
-        searchResultsPanel.isHidden = !isSearchPanelVisible
+        if isSearchPanelVisible && searchFloatingPanel != nil {
+            updateSearchFloatingPanelFrame()
+        } else if searchResultsPanel.superview === self {
+            searchResultsPanel.frame = NSRect(
+                x: 8,
+                y: barH + 6,
+                width: max(60, bounds.width - 16),
+                height: max(40, bounds.height - barH - 10)
+            )
+            searchResultsPanel.isHidden = !isSearchPanelVisible
+        }
 
         if currentDocument.lines.isEmpty {
             statusLabel.isHidden = false
@@ -320,7 +459,14 @@ open class LyricsView: NSView {
         if abs(viewportH - lastScrollViewportHeight) > 1.0 {
             lastScrollViewportHeight = viewportH
             if !isManualScrollPaused && activeLineIndex >= 0 && !currentDocument.lines.isEmpty {
-                scrollToLine(index: activeLineIndex, immediate: true)
+                Task { @MainActor [weak self] in
+                    guard let self,
+                          !self.isManualScrollPaused,
+                          !self.isMiniMode,
+                          self.activeLineIndex >= 0,
+                          !self.currentDocument.lines.isEmpty else { return }
+                    self.scrollToLine(index: self.activeLineIndex, immediate: true)
+                }
             }
         }
     }

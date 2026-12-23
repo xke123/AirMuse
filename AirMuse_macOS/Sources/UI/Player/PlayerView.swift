@@ -853,8 +853,9 @@ open class PlayerView: GlassSurface {
 
     // Right Column Upper (Idle): Track info
     private let idleContainer = NSView()
+    private static let idleSubtitle = "Music Logs Of My Life"
     private let titleLabel = NSTextField(labelWithString: BrandLogoRenderer.localizedAppName())
-    private let artistLabel = NSTextField(labelWithString: "Waiting for playback…")
+    private let artistLabel = NSTextField(labelWithString: PlayerView.idleSubtitle)
 
     // Hover control views (M03)
     private let controlsContainer = PlayerHoverControlsContainer()
@@ -954,7 +955,7 @@ open class PlayerView: GlassSurface {
         artworkView.layer?.borderWidth = 0.5
         artworkView.layer?.borderColor = NSColor(white: 1.0, alpha: 0.16).cgColor
         artworkView.imageScaling = .scaleProportionallyUpOrDown
-        artworkView.image = BrandLogoRenderer.makeLOMLTemplateImage(pointSize: 64.0)
+        artworkView.image = BrandLogoRenderer.makeAppLogoTemplateImage(pointSize: 64.0)
         artworkView.contentTintColor = OriginalDesignTokens.Colors.subSilver
         artworkContainer.addSubview(artworkView)
 
@@ -1866,7 +1867,7 @@ open class PlayerView: GlassSurface {
                 BrandLogoRenderer.localizedAppName(), font: titleFont, color: OriginalDesignTokens.Colors.titleSilver, alignment: .center
             )
             artistLabel.attributedStringValue = PixelFontRenderer.makeHaloAttributedString(
-                state.sourceName, font: subFont, color: OriginalDesignTokens.Colors.subSilver, alignment: .center
+                Self.idleSubtitle, font: subFont, color: OriginalDesignTokens.Colors.subSilver, alignment: .center
             )
         }
 
@@ -2000,7 +2001,7 @@ open class PlayerView: GlassSurface {
         } else {
             artworkFadeOverlay.isHidden = true
             artworkFadeOverlay.image = nil
-            artworkView.image = BrandLogoRenderer.makeLOMLTemplateImage(pointSize: 64.0)
+            artworkView.image = BrandLogoRenderer.makeAppLogoTemplateImage(pointSize: 64.0)
             artworkView.imageScaling = .scaleProportionallyUpOrDown
             artworkCacheKey = "none"
             ambientArtwork = nil

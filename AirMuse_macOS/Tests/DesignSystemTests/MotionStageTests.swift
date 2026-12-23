@@ -783,8 +783,8 @@ struct MotionStageTests {
         #expect(MotionCoordinator.shared.displayDriver.activeSubscriberCount == 0)
     }
 
-    @Test("Idle PlayerView uses LOML logo placeholder and restores artwork visibility after collapse")
-    func testIdleLOMLPlaceholderAndPostCollapseArtworkVisibility() {
+    @Test("Idle PlayerView uses app logo placeholder and restores artwork visibility after collapse")
+    func testIdleAppLogoPlaceholderAndPostCollapseArtworkVisibility() {
         let savedRM = MotionAccessibility.shared.reduceMotionOverride
         defer {
             MotionAccessibility.shared.reduceMotionOverride = savedRM
@@ -797,7 +797,7 @@ struct MotionStageTests {
         player.frame = NSRect(x: 0, y: 0, width: 495, height: 159)
         player.layoutSubtreeIfNeeded()
 
-        #expect(player.artworkImageAccessibilityDescriptionForTesting == "LOML")
+        #expect(player.artworkImageAccessibilityDescriptionForTesting == BrandLogoRenderer.localizedAppName())
         #expect(player.artworkContainerAlphaForTesting == 1.0)
 
         var collapsedCommitted = false

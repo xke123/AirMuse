@@ -11,6 +11,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
     public var durationMs: Int64
     public var artworkURL: URL?
     public var isExplicit: Bool
+    public var isVIP: Bool
     public var trackNumber: Int?
     public var discNumber: Int?
     public var genreNames: [String]
@@ -35,6 +36,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         durationMs: Int64,
         artworkURL: URL? = nil,
         isExplicit: Bool = false,
+        isVIP: Bool = false,
         trackNumber: Int? = nil,
         discNumber: Int? = nil,
         genreNames: [String] = [],
@@ -55,6 +57,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         self.durationMs = durationMs
         self.artworkURL = artworkURL
         self.isExplicit = isExplicit
+        self.isVIP = isVIP
         self.trackNumber = trackNumber
         self.discNumber = discNumber
         self.genreNames = genreNames
@@ -76,7 +79,8 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         durationSeconds: Double? = nil,
         artworkURL: URL? = nil,
         source: MusicSource = .unknown,
-        isExplicit: Bool = false
+        isExplicit: Bool = false,
+        isVIP: Bool = false
     ) {
         let inferredLibrary = false
         self.id = id
@@ -86,6 +90,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         self.durationMs = Int64((durationSeconds ?? 0) * 1000)
         self.artworkURL = artworkURL
         self.isExplicit = isExplicit
+        self.isVIP = isVIP
         self.trackNumber = nil
         self.discNumber = nil
         self.genreNames = []
@@ -115,6 +120,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         self.durationMs = 0
         self.artworkURL = nil
         self.isExplicit = false
+        self.isVIP = false
         self.trackNumber = nil
         self.discNumber = nil
         self.genreNames = []
@@ -130,7 +136,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artistName, albumTitle, durationMs, artworkURL, isExplicit
+        case id, title, artistName, albumTitle, durationMs, artworkURL, isExplicit, isVIP
         case trackNumber, discNumber, genreNames, releaseDate, providerID, providerTrackID
         case albumID, artists, isLibrary, catalogID, libraryID, _accountID
     }
@@ -150,6 +156,7 @@ public struct MusicTrack: Sendable, Identifiable, Hashable, Codable {
         durationMs = try c.decode(Int64.self, forKey: .durationMs)
         artworkURL = try c.decodeIfPresent(URL.self, forKey: .artworkURL)
         isExplicit = try c.decode(Bool.self, forKey: .isExplicit)
+        isVIP = try c.decodeIfPresent(Bool.self, forKey: .isVIP) ?? false
         trackNumber = try c.decodeIfPresent(Int.self, forKey: .trackNumber)
         discNumber = try c.decodeIfPresent(Int.self, forKey: .discNumber)
         genreNames = try c.decodeIfPresent([String].self, forKey: .genreNames) ?? []

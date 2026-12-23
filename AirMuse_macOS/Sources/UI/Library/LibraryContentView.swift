@@ -134,6 +134,58 @@ final class ItemBadgeView: NSView {
     }
 }
 
+// MARK: - VIPBadgeView
+
+final class VIPBadgeView: NSView {
+    override var isFlipped: Bool { true }
+
+    static let badgeSize = NSSize(width: 28, height: 14)
+
+    private let label = NSTextField(labelWithString: "VIP")
+
+    override init(frame frameRect: NSRect) {
+        let initialFrame = frameRect.size == .zero
+            ? NSRect(origin: frameRect.origin, size: Self.badgeSize)
+            : frameRect
+        super.init(frame: initialFrame)
+        setupBadge()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupBadge() {
+        wantsLayer = true
+        layer?.cornerRadius = 3.5
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor(calibratedRed: 0.19, green: 0.76, blue: 0.49, alpha: 0.24).cgColor
+        layer?.borderColor = NSColor(calibratedRed: 0.22, green: 0.84, blue: 0.54, alpha: 0.90).cgColor
+        layer?.borderWidth = 1.0
+
+        label.font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
+        label.textColor = NSColor(calibratedRed: 0.26, green: 0.90, blue: 0.59, alpha: 1.0)
+        label.alignment = .center
+        label.isBordered = false
+        label.drawsBackground = false
+        label.lineBreakMode = .byClipping
+        label.maximumNumberOfLines = 1
+        addSubview(label)
+        layoutLabel()
+    }
+
+    private func layoutLabel() {
+        let textH = ceil(label.intrinsicContentSize.height)
+        let y = floor((bounds.height - textH) * 0.5)
+        label.frame = NSRect(x: 0, y: y, width: bounds.width, height: textH)
+    }
+
+    override func layout() {
+        super.layout()
+        layoutLabel()
+    }
+}
+
 // MARK: - MediaCardRowView (1-Column: 66px height)
 
 final class MediaCardRowView: NSView {
@@ -165,6 +217,8 @@ final class MediaCardRowView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let durationLabel = NSTextField(labelWithString: "")
+    private let vipBadge = VIPBadgeView()
+    private var isVIPSong: Bool { item.type == .song && (item.track?.isVIP == true) }
 
     init(item: MediaCardItem) {
         self.item = item
@@ -229,6 +283,9 @@ final class MediaCardRowView: NSView {
         durationLabel.textColor = NSColor(white: 0.45, alpha: 1.0)
         durationLabel.alignment = .right
         addSubview(durationLabel)
+
+        vipBadge.isHidden = !isVIPSong
+        addSubview(vipBadge)
     }
 
     override func layout() {
@@ -238,17 +295,32 @@ final class MediaCardRowView: NSView {
         artView.frame = NSRect(x: 0, y: 0, width: 57, height: 57)
 
         let durW: CGFloat = (item.duration?.isEmpty == false) ? 55 : 0
-        let textW = max(10, w - 69 - durW - 6)
+        let vipW: CGFloat = isVIPSong ? VIPBadgeView.badgeSize.width : 0
+        let rightReserve = max(durW, vipW > 0 ? vipW + 6 : 0)
+        let textW = max(10, w - 69 - rightReserve - 6)
 
         titleLabel.frame = NSRect(x: 69, y: 8, width: textW, height: 22)
         subtitleLabel.frame = NSRect(x: 69, y: 34, width: textW, height: 20)
 
         if durW > 0 {
-            durationLabel.frame = NSRect(x: w - durW - 6, y: 22, width: durW, height: 20)
+            let durY: CGFloat = isVIPSong ? 13 : 22
+            durationLabel.frame = NSRect(x: w - durW - 6, y: durY, width: durW, height: 20)
             durationLabel.isHidden = false
         } else {
             durationLabel.isHidden = true
         }
+
+        if isVIPSong {
+            let bs = VIPBadgeView.badgeSize
+            vipBadge.frame = NSRect(x: w - bs.width - 6, y: bounds.height - bs.height - 8, width: bs.width, height: bs.height)
+            vipBadge.isHidden = false
+        } else {
+            vipBadge.isHidden = true
+        }
+    }
+
+    func setHoveredState(_ hovered: Bool) {
+        isHovered = hovered
     }
 
     override func updateTrackingAreas() {
@@ -258,7 +330,7 @@ final class MediaCardRowView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -351,6 +423,8 @@ final class MediaGridCardView: NSView {
     private let playHoverOverlay = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let subtitleLabel = NSTextField(labelWithString: "")
+    private let vipBadge = VIPBadgeView()
+    private var isVIPSong: Bool { item.type == .song && (item.track?.isVIP == true) }
 
     init(item: MediaCardItem) {
         self.item = item
@@ -414,6 +488,9 @@ final class MediaGridCardView: NSView {
         subtitleLabel.textColor = NSColor(calibratedRed: 0.60, green: 0.60, blue: 0.65, alpha: 1.0)
         subtitleLabel.lineBreakMode = .byTruncatingTail
         addSubview(subtitleLabel)
+
+        vipBadge.isHidden = !isVIPSong
+        addSubview(vipBadge)
     }
 
     override func layout() {
@@ -427,7 +504,20 @@ final class MediaGridCardView: NSView {
 
         let textY = 6 + artSize + 4
         titleLabel.frame = NSRect(x: 6, y: textY, width: artSize, height: 20)
-        subtitleLabel.frame = NSRect(x: 6, y: textY + 20, width: artSize, height: 18)
+        if isVIPSong {
+            let bs = VIPBadgeView.badgeSize
+            let subW = max(20, artSize - bs.width - 4)
+            subtitleLabel.frame = NSRect(x: 6, y: textY + 20, width: subW, height: 18)
+            vipBadge.frame = NSRect(x: 6 + artSize - bs.width, y: textY + 21, width: bs.width, height: bs.height)
+            vipBadge.isHidden = false
+        } else {
+            subtitleLabel.frame = NSRect(x: 6, y: textY + 20, width: artSize, height: 18)
+            vipBadge.isHidden = true
+        }
+    }
+
+    func setHoveredState(_ hovered: Bool) {
+        isHovered = hovered
     }
 
     override func updateTrackingAreas() {
@@ -437,7 +527,7 @@ final class MediaGridCardView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -557,8 +647,11 @@ final class DetailTrackRowView: NSView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let artistLabel = NSTextField(labelWithString: "")
     private let durLabel = NSTextField(labelWithString: "")
+    private let vipBadge = VIPBadgeView()
+    private let isVIPSong: Bool
 
     init(index: Int, track: MusicTrack) {
+        self.isVIPSong = track.isVIP
         super.init(frame: NSRect(x: 0, y: 0, width: 200, height: 42))
         wantsLayer = true
 
@@ -592,6 +685,9 @@ final class DetailTrackRowView: NSView {
         durLabel.textColor = NSColor(white: 0.45, alpha: 1.0)
         durLabel.alignment = .right
         addSubview(durLabel)
+
+        vipBadge.isHidden = !isVIPSong
+        addSubview(vipBadge)
     }
 
     required init?(coder: NSCoder) {
@@ -602,11 +698,23 @@ final class DetailTrackRowView: NSView {
         super.layout()
         let w = bounds.width
         indexLabel.frame = NSRect(x: 3, y: 9, width: 30, height: 24)
-        durLabel.frame = NSRect(x: w - 57, y: 9, width: 51, height: 24)
+        if isVIPSong {
+            durLabel.frame = NSRect(x: w - 57, y: 3, width: 51, height: 18)
+            let bs = VIPBadgeView.badgeSize
+            vipBadge.frame = NSRect(x: w - bs.width - 6, y: bounds.height - bs.height - 4, width: bs.width, height: bs.height)
+            vipBadge.isHidden = false
+        } else {
+            durLabel.frame = NSRect(x: w - 57, y: 9, width: 51, height: 24)
+            vipBadge.isHidden = true
+        }
 
         let bodyW = max(10, w - 36 - 60)
         titleLabel.frame = NSRect(x: 36, y: 3, width: bodyW, height: 20)
         artistLabel.frame = NSRect(x: 36, y: 22, width: bodyW, height: 18)
+    }
+
+    func setHoveredState(_ hovered: Bool) {
+        isHovered = hovered
     }
 
     override func updateTrackingAreas() {
@@ -616,7 +724,7 @@ final class DetailTrackRowView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -842,6 +950,8 @@ final class DetailOverlayView: NSView {
     private let emptyLabel = NSTextField(labelWithString: "加载中...")
 
     private var currentTracks: [MusicTrack] = []
+    private var rowWidthConstraints: [NSLayoutConstraint] = []
+    private var isLiveScrolling: Bool = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -850,6 +960,10 @@ final class DetailOverlayView: NSView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    isolated deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     func refreshPlayMenuIfOpen() {
@@ -863,9 +977,28 @@ final class DetailOverlayView: NSView {
         // Track List Scroll with FlippedClipView (added first so scrolled tracks pass underneath the pinned Liquid Glass header)
         let clip = FlippedClipView()
         clip.drawsBackground = false
+        clip.postsBoundsChangedNotifications = true
         scrollView.contentView = clip
         scrollView.drawsBackground = false
         scrollView.applySubtleOverlayScrollbar()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDetailScrollBoundsChanged),
+            name: NSView.boundsDidChangeNotification,
+            object: clip
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDetailWillStartLiveScroll),
+            name: NSScrollView.willStartLiveScrollNotification,
+            object: scrollView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDetailDidEndLiveScroll),
+            name: NSScrollView.didEndLiveScrollNotification,
+            object: scrollView
+        )
 
         trackStack.orientation = .vertical
         trackStack.alignment = .leading
@@ -966,8 +1099,9 @@ final class DetailOverlayView: NSView {
         loadingIndicator.frame = NSRect(x: (w - 28) / 2, y: contentTop + (contentH - 28) / 2, width: 28, height: 28)
         emptyLabel.frame = NSRect(x: 0, y: contentTop + (contentH - 28) / 2, width: w, height: 28)
 
-        for sub in trackStack.arrangedSubviews {
-            sub.widthAnchor.constraint(equalToConstant: max(100, w - 12)).isActive = true
+        let rowW = max(100, w - 12)
+        for constraint in rowWidthConstraints {
+            constraint.constant = rowW
         }
     }
 
@@ -1002,6 +1136,7 @@ final class DetailOverlayView: NSView {
 
     public func updateTracks(_ tracks: [MusicTrack]) {
         self.currentTracks = tracks
+        rowWidthConstraints.removeAll()
         trackStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
         if tracks.isEmpty {
@@ -1012,11 +1147,14 @@ final class DetailOverlayView: NSView {
             loadingIndicator.stopAnimation(nil)
             emptyLabel.isHidden = true
 
+            let rowW = max(100, bounds.width - 12)
             for (idx, track) in tracks.enumerated() {
                 let row = DetailTrackRowView(index: idx + 1, track: track)
                 row.translatesAutoresizingMaskIntoConstraints = false
                 row.heightAnchor.constraint(equalToConstant: 42).isActive = true
-                row.widthAnchor.constraint(equalToConstant: max(100, bounds.width - 12)).isActive = true
+                let widthConstraint = row.widthAnchor.constraint(equalToConstant: rowW)
+                widthConstraint.isActive = true
+                rowWidthConstraints.append(widthConstraint)
                 row.onClick = { [weak self] in
                     self?.onTrackIndexSelected?(idx, track)
                     self?.onTrackSelected?(track)
@@ -1025,6 +1163,54 @@ final class DetailOverlayView: NSView {
                     self?.onTrackContextMenuRequested?(track)
                 }
                 trackStack.addArrangedSubview(row)
+            }
+        }
+    }
+
+    @objc private func handleDetailWillStartLiveScroll() {
+        isLiveScrolling = true
+        clearAllTrackHoverStates()
+    }
+
+    @objc private func handleDetailDidEndLiveScroll() {
+        isLiveScrolling = false
+        syncTrackHoverStatesToPointer()
+    }
+
+    @objc private func handleDetailScrollBoundsChanged() {
+        if isLiveScrolling {
+            clearAllTrackHoverStates()
+        } else {
+            syncTrackHoverStatesToPointer()
+        }
+    }
+
+    private func clearAllTrackHoverStates() {
+        for case let row as DetailTrackRowView in trackStack.arrangedSubviews {
+            row.setHoveredState(false)
+        }
+    }
+
+    private func syncTrackHoverStatesToPointer() {
+        guard !isHidden, let window, window.isVisible else {
+            clearAllTrackHoverStates()
+            return
+        }
+        let windowPoint = window.mouseLocationOutsideOfEventStream
+        let pointInHeader = headerView.convert(windowPoint, from: nil)
+        if !headerView.isHidden, headerView.bounds.contains(pointInHeader) {
+            clearAllTrackHoverStates()
+            return
+        }
+        let clip = scrollView.contentView
+        let pointInClip = clip.convert(windowPoint, from: nil)
+        let insideClip = clip.bounds.contains(pointInClip)
+        for case let row as DetailTrackRowView in trackStack.arrangedSubviews {
+            if insideClip {
+                let localPoint = row.convert(windowPoint, from: nil)
+                row.setHoveredState(row.bounds.contains(localPoint))
+            } else {
+                row.setHoveredState(false)
             }
         }
     }
@@ -1093,6 +1279,10 @@ open class LibraryContentView: NSView {
     private var currentFooterActionTitle: String?
     private var currentItems: [MediaCardItem] = []
     private var currentDetailTracks: [MusicTrack] = []
+    private var isLiveScrolling: Bool = false
+    private var shouldShowSectionHeaderBar: Bool {
+        !filterMenuButton.isHidden || !sectionActionButton.isHidden
+    }
 
     public var currentDetailTracksList: [MusicTrack] { currentDetailTracks }
     public var displayedItems: [MediaCardItem] { currentItems }
@@ -1115,12 +1305,17 @@ open class LibraryContentView: NSView {
         setupViews()
     }
 
+    isolated deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
     private func setupViews() {
         wantsLayer = true
 
         titleLabel.font = NSFont.systemFont(ofSize: 16.5, weight: .bold)
         titleLabel.textColor = DesignTokens.Colors.primaryText
         titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.isHidden = true
 
         filterMenuButton.isHidden = true
         filterMenuButton.onClick = { [weak self] in
@@ -1152,6 +1347,18 @@ open class LibraryContentView: NSView {
             selector: #selector(handleScrollBoundsChanged),
             name: NSView.boundsDidChangeNotification,
             object: clip
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillStartLiveScroll),
+            name: NSScrollView.willStartLiveScrollNotification,
+            object: scrollView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidEndLiveScroll),
+            name: NSScrollView.didEndLiveScrollNotification,
+            object: scrollView
         )
 
         stackView.orientation = .vertical
@@ -1234,6 +1441,7 @@ open class LibraryContentView: NSView {
         } else {
             sectionActionButton.isHidden = true
         }
+        syncSectionHeaderBarPresence()
         sectionHeaderView.needsLayout = true
     }
 
@@ -1244,7 +1452,31 @@ open class LibraryContentView: NSView {
         } else {
             filterMenuButton.isHidden = true
         }
+        syncSectionHeaderBarPresence()
         sectionHeaderView.needsLayout = true
+    }
+
+    private func syncSectionHeaderBarPresence() {
+        if shouldShowSectionHeaderBar {
+            let headerWidth = max(100, bounds.width - 14)
+            if let headerWidthConstraint {
+                headerWidthConstraint.constant = headerWidth
+            } else {
+                let w = sectionHeaderView.widthAnchor.constraint(equalToConstant: headerWidth)
+                w.isActive = true
+                headerWidthConstraint = w
+            }
+            if headerHeightConstraint == nil {
+                let h = sectionHeaderView.heightAnchor.constraint(equalToConstant: 26)
+                h.isActive = true
+                headerHeightConstraint = h
+            }
+            if sectionHeaderView.superview == nil {
+                stackView.insertArrangedSubview(sectionHeaderView, at: 0)
+            }
+        } else if sectionHeaderView.superview != nil {
+            sectionHeaderView.removeFromSuperview()
+        }
     }
 
     public var isFilterMenuVisible: Bool {
@@ -1289,7 +1521,77 @@ open class LibraryContentView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
+    @objc private func handleWillStartLiveScroll() {
+        isLiveScrolling = true
+        clearAllContentHoverStates()
+    }
+
+    @objc private func handleDidEndLiveScroll() {
+        isLiveScrolling = false
+        syncContentHoverStatesToPointer()
+    }
+
+    private func clearAllContentHoverStates() {
+        filterMenuButton.setHoveredState(false)
+        sectionActionButton.setHoveredState(false)
+        footerActionButton.setHoveredState(false)
+        for subview in stackView.arrangedSubviews {
+            if let row = subview as? MediaCardRowView {
+                row.setHoveredState(false)
+            } else if let rowStack = subview as? NSStackView {
+                for case let card as MediaGridCardView in rowStack.arrangedSubviews {
+                    card.setHoveredState(false)
+                }
+            }
+        }
+    }
+
+    private func syncContentHoverStatesToPointer() {
+        guard detailOverlay.isHidden, !isHidden, let window, window.isVisible else {
+            clearAllContentHoverStates()
+            return
+        }
+        let windowPoint = window.mouseLocationOutsideOfEventStream
+        let clip = scrollView.contentView
+        let pointInClip = clip.convert(windowPoint, from: nil)
+        let insideClip = clip.bounds.contains(pointInClip)
+
+        for button in [filterMenuButton, sectionActionButton, footerActionButton] {
+            if insideClip && !button.isHidden && button.superview != nil {
+                let localPoint = button.convert(windowPoint, from: nil)
+                button.setHoveredState(button.bounds.contains(localPoint))
+            } else {
+                button.setHoveredState(false)
+            }
+        }
+
+        for subview in stackView.arrangedSubviews {
+            if let row = subview as? MediaCardRowView {
+                if insideClip {
+                    let localPoint = row.convert(windowPoint, from: nil)
+                    row.setHoveredState(row.bounds.contains(localPoint))
+                } else {
+                    row.setHoveredState(false)
+                }
+            } else if let rowStack = subview as? NSStackView {
+                for case let card as MediaGridCardView in rowStack.arrangedSubviews {
+                    if insideClip {
+                        let localPoint = card.convert(windowPoint, from: nil)
+                        card.setHoveredState(card.bounds.contains(localPoint))
+                    } else {
+                        card.setHoveredState(false)
+                    }
+                }
+            }
+        }
+    }
+
     @objc private func handleScrollBoundsChanged() {
+        if isLiveScrolling {
+            clearAllContentHoverStates()
+        } else {
+            syncContentHoverStatesToPointer()
+        }
         guard let docView = scrollView.documentView, !currentItems.isEmpty, detailOverlay.isHidden else { return }
         let visibleMaxY = scrollView.contentView.bounds.maxY
         let docH = docView.bounds.height
@@ -1321,20 +1623,7 @@ open class LibraryContentView: NSView {
             _ = MotionCoordinator.shared.complete(ticket)
         }
 
-        let headerWidth = max(100, bounds.width - 14)
-        if let headerWidthConstraint {
-            headerWidthConstraint.constant = headerWidth
-        } else {
-            let w = sectionHeaderView.widthAnchor.constraint(equalToConstant: headerWidth)
-            w.isActive = true
-            headerWidthConstraint = w
-        }
-        if headerHeightConstraint == nil {
-            let h = sectionHeaderView.heightAnchor.constraint(equalToConstant: 26)
-            h.isActive = true
-            headerHeightConstraint = h
-        }
-        stackView.addArrangedSubview(sectionHeaderView)
+        syncSectionHeaderBarPresence()
 
         AppLogger.shared.log(
             category: .render,
@@ -1555,6 +1844,10 @@ private final class SectionActionCapsuleButton: NSView {
         needsDisplay = true
     }
 
+    func setHoveredState(_ hovered: Bool) {
+        isHovered = hovered
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingArea { removeTrackingArea(existing) }
@@ -1587,40 +1880,34 @@ private final class SectionActionCapsuleButton: NSView {
         let str = NSAttributedString(string: titleText, attributes: attrs)
         let strSize = str.size()
 
-        var symImg: NSImage?
-        if let symbolName {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 9.0, weight: .semibold)
-            symImg = NSImage(systemSymbolName: symbolName, accessibilityDescription: titleText)?.withSymbolConfiguration(cfg)
-        }
-        let symSize: CGFloat = symImg != nil ? 10 : 0
-        let gap: CGFloat = symImg != nil ? 4 : 0
+        let baseCfg = NSImage.SymbolConfiguration(pointSize: 9.0, weight: .semibold)
+        let hasSymbol = symbolName != nil && NSImage(systemSymbolName: symbolName!, accessibilityDescription: titleText) != nil
+        let symSize: CGFloat = hasSymbol ? 10 : 0
+        let gap: CGFloat = hasSymbol ? 4 : 0
         let totalW = strSize.width + symSize + gap
         var x = max(6, (bounds.width - totalW) * 0.5)
 
-        if leadingSymbol, let symImg {
+        if leadingSymbol, hasSymbol, let symbolName {
             let tint = (symbolName == "play.fill")
                 ? NSColor(calibratedRed: 0.35, green: 0.65, blue: 1.0, alpha: 1.0)
                 : textColor
-            let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
-            drawTintedSymbol(symImg, in: rect, color: tint)
+            let cfg = baseCfg.applying(.init(paletteColors: [tint]))
+            if let symImg = NSImage(systemSymbolName: symbolName, accessibilityDescription: titleText)?.withSymbolConfiguration(cfg) {
+                let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
+                symImg.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+            }
             x += symSize + gap
         }
 
         str.draw(at: NSPoint(x: x, y: (bounds.height - strSize.height) * 0.5))
         x += strSize.width + gap
 
-        if !leadingSymbol, let symImg {
-            let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
-            drawTintedSymbol(symImg, in: rect, color: textColor.withAlphaComponent(0.8))
+        if !leadingSymbol, hasSymbol, let symbolName {
+            let cfg = baseCfg.applying(.init(paletteColors: [textColor.withAlphaComponent(0.8)]))
+            if let symImg = NSImage(systemSymbolName: symbolName, accessibilityDescription: titleText)?.withSymbolConfiguration(cfg) {
+                let rect = NSRect(x: x, y: (bounds.height - symSize) * 0.5, width: symSize, height: symSize)
+                symImg.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
+            }
         }
-    }
-
-    private func drawTintedSymbol(_ image: NSImage, in rect: NSRect, color: NSColor) {
-        let tinted = image.copy() as! NSImage
-        tinted.lockFocus()
-        color.set()
-        NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
-        tinted.unlockFocus()
-        tinted.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
     }
 }

@@ -96,7 +96,7 @@ final class SidebarFilterExpandButtonView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -104,6 +104,7 @@ final class SidebarFilterExpandButtonView: NSView {
         trackingArea = area
     }
 
+    func setHoveredState(_ hovered: Bool) { isHovered = hovered }
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
@@ -139,23 +140,19 @@ final class SidebarFilterExpandButtonView: NSView {
         let valueFont = NSFont.systemFont(ofSize: round(10.0 * s * 2.0) / 2.0, weight: item.isActive ? .semibold : .regular)
 
         // Chevron on far right
+        let chevronColor = NSColor(white: (isExpanded || isHovered) ? 0.90 : 0.52, alpha: 1.0)
         let cfg = NSImage.SymbolConfiguration(pointSize: round(8.0 * s * 2.0) / 2.0, weight: .semibold)
+            .applying(.init(paletteColors: [chevronColor]))
         var chevronW: CGFloat = 10
         if let sym = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
             chevronW = sym.size.width
-            let tinted = NSImage(size: sym.size)
-            tinted.lockFocus()
-            sym.draw(in: NSRect(origin: .zero, size: sym.size))
-            NSColor(white: (isExpanded || isHovered) ? 0.90 : 0.52, alpha: 1.0).setFill()
-            NSRect(origin: .zero, size: sym.size).fill(using: .sourceAtop)
-            tinted.unlockFocus()
             let iconRect = NSRect(
                 x: bounds.width - sym.size.width - 7,
                 y: (bounds.height - sym.size.height) * 0.5,
                 width: sym.size.width,
                 height: sym.size.height
             )
-            tinted.draw(in: iconRect)
+            sym.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
         }
 
         // Title on left
@@ -245,7 +242,7 @@ final class SidebarGroupHeaderView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -253,6 +250,7 @@ final class SidebarGroupHeaderView: NSView {
         trackingArea = area
     }
 
+    func setHoveredState(_ hovered: Bool) { isHovered = hovered }
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
@@ -301,22 +299,17 @@ final class SidebarGroupHeaderView: NSView {
         // Draw crisp chevron on the right
         let symbolName = isCollapsed ? "chevron.right" : "chevron.down"
         let s = GlassInteractionCoordinator.shared.uiScale
+        let chevronColor = NSColor(white: isHovered ? 0.90 : 0.62, alpha: 1.0)
         let cfg = NSImage.SymbolConfiguration(pointSize: round(8.5 * s * 2.0) / 2.0, weight: .semibold)
+            .applying(.init(paletteColors: [chevronColor]))
         if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
-            let tinted = NSImage(size: sym.size)
-            tinted.lockFocus()
-            sym.draw(in: NSRect(origin: .zero, size: sym.size))
-            NSColor(white: isHovered ? 0.90 : 0.62, alpha: 1.0).setFill()
-            NSRect(origin: .zero, size: sym.size).fill(using: .sourceAtop)
-            tinted.unlockFocus()
-
             let iconRect = NSRect(
                 x: bounds.width - sym.size.width - 8,
                 y: (bounds.height - sym.size.height) * 0.5,
                 width: sym.size.width,
                 height: sym.size.height
             )
-            tinted.draw(in: iconRect)
+            sym.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
         }
     }
 }
@@ -513,7 +506,7 @@ final class SidebarCategoryItemView: NSView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -521,6 +514,7 @@ final class SidebarCategoryItemView: NSView {
         trackingArea = area
     }
 
+    func setHoveredState(_ hovered: Bool) { isHovered = hovered }
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
@@ -612,6 +606,7 @@ open class LibrarySidebarView: NSVisualEffectView {
     private var filterRowHeightConstraints: [NSLayoutConstraint] = []
     private var topHeaderView: NSView?
     private var topHeaderHeight: CGFloat = 0
+    private var isLiveScrolling: Bool = false
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -636,9 +631,29 @@ open class LibrarySidebarView: NSVisualEffectView {
         // Scroll View with Flipped Clip
         let clip = FlippedClipView()
         clip.drawsBackground = false
+        clip.postsBoundsChangedNotifications = true
         scrollView.contentView = clip
         scrollView.drawsBackground = false
         scrollView.applySubtleOverlayScrollbar()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScrollBoundsChanged),
+            name: NSView.boundsDidChangeNotification,
+            object: clip
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWillStartLiveScroll),
+            name: NSScrollView.willStartLiveScrollNotification,
+            object: scrollView
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidEndLiveScroll),
+            name: NSScrollView.didEndLiveScrollNotification,
+            object: scrollView
+        )
 
         stackView.orientation = .vertical
         stackView.alignment = .width
@@ -673,6 +688,55 @@ open class LibrarySidebarView: NSVisualEffectView {
 
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleWillStartLiveScroll() {
+        isLiveScrolling = true
+        clearAllHoverStates()
+    }
+
+    @objc private func handleDidEndLiveScroll() {
+        isLiveScrolling = false
+        syncHoverStatesToCurrentPointer()
+    }
+
+    @objc private func handleScrollBoundsChanged() {
+        if isLiveScrolling {
+            clearAllHoverStates()
+        } else {
+            syncHoverStatesToCurrentPointer()
+        }
+    }
+
+    private func clearAllHoverStates() {
+        for itemView in categoryViews { itemView.setHoveredState(false) }
+        for headerView in groupHeaderViews.values { headerView.setHoveredState(false) }
+        for btn in filterButtonViews { btn.setHoveredState(false) }
+    }
+
+    private func syncHoverStatesToCurrentPointer() {
+        guard let window else {
+            clearAllHoverStates()
+            return
+        }
+        let ptInWindow = window.mouseLocationOutsideOfEventStream
+        let clipRectInWindow = scrollView.contentView.convert(scrollView.contentView.bounds, to: nil)
+        guard clipRectInWindow.contains(ptInWindow) else {
+            clearAllHoverStates()
+            return
+        }
+        for itemView in categoryViews {
+            let pt = itemView.convert(ptInWindow, from: nil)
+            itemView.setHoveredState(!itemView.isHidden && itemView.bounds.contains(pt))
+        }
+        for headerView in groupHeaderViews.values {
+            let pt = headerView.convert(ptInWindow, from: nil)
+            headerView.setHoveredState(!headerView.isHidden && headerView.bounds.contains(pt))
+        }
+        for btn in filterButtonViews {
+            let pt = btn.convert(ptInWindow, from: nil)
+            btn.setHoveredState(!btn.isHidden && btn.bounds.contains(pt))
+        }
     }
 
     @objc private func handleScaleChanged() {
