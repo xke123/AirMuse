@@ -35,6 +35,11 @@ public final class CompositionRoot {
     public let youtubeMusicSessionCoordinator: SessionCoordinator
     public let youtubeMusicWebLoginController: YouTubeMusicWebLoginController
     public let youtubeMusicProvider: YouTubeMusicProvider
+    public let qqMusicWebRuntime: QQMusicWebRuntime
+    public let qqMusicWebEngine: QQMusicWebEngine
+    public let qqMusicSessionCoordinator: SessionCoordinator
+    public let qqMusicWebLoginController: QQMusicWebLoginController
+    public let qqMusicProvider: QQMusicProvider
     public let providerRegistry: ProviderSessionRegistry
     public let engineRouter: EngineRouter
 
@@ -150,7 +155,51 @@ public final class CompositionRoot {
             YouTubeMusicAdapter(provider: ytmProvider, innerTubeClient: ytmInnerTubeClient) { ytmEngine }
         }
 
-        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory])
+        // Isolated persistent QQ Music session & lazy WebKit engine (Plan A)
+        let qqDataStore = WKWebsiteDataStore(forIdentifier: QQMusicCookieAuth.dataStoreIdentifier)
+        let qqRuntime = QQMusicWebRuntime(dataStore: qqDataStore)
+        self.qqMusicWebRuntime = qqRuntime
+        let qqEngine = QQMusicWebEngine(runtime: qqRuntime)
+        self.qqMusicWebEngine = qqEngine
+
+        let qqAuthBackend = QQMusicAuthBackend(transport: transport)
+        let qqCoordinator = SessionCoordinator(
+            providerID: ProviderID.qqMusic.rawValue,
+            vault: vault,
+            backend: qqAuthBackend,
+            clock: clock,
+            onEngineIsolate: {
+                await qqEngine.isolateAndReset()
+            },
+            onClearWebSessionData: {
+                await { @MainActor in
+                    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                    let records = await qqDataStore.dataRecords(ofTypes: types)
+                    await qqDataStore.removeData(ofTypes: types, for: records)
+                }()
+            }
+        )
+        self.qqMusicSessionCoordinator = qqCoordinator
+        self.qqMusicWebLoginController = QQMusicWebLoginController(
+            dataStore: qqDataStore,
+            sessionCoordinator: qqCoordinator
+        )
+        let qqWebClient = QQMusicWebClient(transport: transport) {
+            guard let ctx = await qqCoordinator.snapshot.context,
+                  let rec = try? await vault.load(providerID: ctx.providerID, accountID: ctx.accountID, kind: .user),
+                  !rec.value.isEmpty else {
+                return nil
+            }
+            return rec.value
+        }
+        let qqProvider = QQMusicProvider(sessionCoordinator: qqCoordinator)
+        self.qqMusicProvider = qqProvider
+
+        let qqFactory = QQMusicAdapterFactory {
+            QQMusicAdapter(provider: qqProvider, webClient: qqWebClient) { qqEngine }
+        }
+
+        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory, qqFactory])
         self.providerRegistry = registry
         let router = EngineRouter(registry: registry)
         self.engineRouter = router

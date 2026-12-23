@@ -37,13 +37,14 @@ public final class AppLifecycleCoordinator {
     private var stageController: UnifiedStageController?
     private var logWindowController: LogWindowController?
     private var multiPlatformAccountController: MultiPlatformAccountWindowController?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic]
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic]
 
     // Tasks & Observers
     private var launchSequenceTask: Task<Void, Never>?
     private var sessionRestoreTask: Task<Void, Never>?
     private var sessionSyncTask: Task<Void, Never>?
     private var youtubeSessionSyncTask: Task<Void, Never>?
+    private var qqMusicSessionSyncTask: Task<Void, Never>?
     private var lyricsStreamTask: Task<Void, Never>?
     private var lyricsSyncTask: Task<Void, Never>?
     private var nowPlayingSyncTask: Task<Void, Never>?
@@ -89,7 +90,9 @@ public final class AppLifecycleCoordinator {
             appleMusicSessionCoordinator: sessionCoordinator,
             appleMusicWebLoginController: root.webLoginController,
             youtubeMusicSessionCoordinator: root.youtubeMusicSessionCoordinator,
-            youtubeMusicWebLoginController: root.youtubeMusicWebLoginController
+            youtubeMusicWebLoginController: root.youtubeMusicWebLoginController,
+            qqMusicSessionCoordinator: root.qqMusicSessionCoordinator,
+            qqMusicWebLoginController: root.qqMusicWebLoginController
         )
         let visualizerView = VisualizerModuleView(frame: .zero)
         let lyricsView = LyricsModuleView(frame: .zero)
@@ -141,9 +144,10 @@ public final class AppLifecycleCoordinator {
             message: "[启动计时 +\(Int((ProcessInfo.processInfo.systemUptime - launchT0) * 1000))ms] 主界面已可交互"
         )
 
-        // Attach WebKit keep-alive views without blocking main UI (YTM allocates lazily on first play)
+        // Attach WebKit keep-alive views without blocking main UI (YTM & QQ Music allocate lazily on first play)
         root.webRuntime.attach(to: playerCtrl.playerSlotView)
         root.youtubeMusicWebRuntime.attach(to: playerCtrl.playerSlotView)
+        root.qqMusicWebRuntime.attach(to: playerCtrl.playerSlotView)
 
         // Parallel background warmup: skin decoding (off-MainActor), session restore, core services
         sessionRestoreTask = Task { @MainActor [weak self] in
@@ -151,7 +155,8 @@ public final class AppLifecycleCoordinator {
             let sp = AppSignpost.shared.beginInterval("SessionRestore")
             async let amRestore: Void = self.sessionCoordinator.restoreFromStorage()
             async let ytmRestore: Void = self.root.youtubeMusicSessionCoordinator.restoreFromStorage()
-            _ = await (amRestore, ytmRestore)
+            async let qqRestore: Void = self.root.qqMusicSessionCoordinator.restoreFromStorage()
+            _ = await (amRestore, ytmRestore, qqRestore)
             AppSignpost.shared.endInterval("SessionRestore", sp)
         }
 
@@ -208,6 +213,7 @@ public final class AppLifecycleCoordinator {
         sessionRestoreTask?.cancel()
         sessionSyncTask?.cancel()
         youtubeSessionSyncTask?.cancel()
+        qqMusicSessionSyncTask?.cancel()
         lyricsStreamTask?.cancel()
         lyricsSyncTask?.cancel()
         nowPlayingSyncTask?.cancel()
@@ -221,12 +227,14 @@ public final class AppLifecycleCoordinator {
         let coord = coordinator
         let engine = root.webEngine
         let ytmEngine = root.youtubeMusicWebEngine
+        let qqEngine = root.qqMusicWebEngine
         let cacheStore = root.sqlCacheStore
         let lyricsRepo = lyricsRepository
         Task {
             await coord.shutdown()
             await engine.isolateAndReset()
             await ytmEngine.isolateAndReset()
+            await qqEngine.isolateAndReset()
             await cacheStore.close()
             await lyricsRepo.close()
         }
@@ -258,6 +266,15 @@ public final class AppLifecycleCoordinator {
                 guard !Task.isCancelled else { break }
                 await self.coordinator.updateProviderSession(snap.context, for: .youtubeMusic)
                 await self.root.providerRegistry.publishSessionSnapshot(snap, for: .youtubeMusic)
+            }
+        }
+        qqMusicSessionSyncTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await self.root.qqMusicSessionCoordinator.snapshots()
+            for await snap in stream {
+                guard !Task.isCancelled else { break }
+                await self.coordinator.updateProviderSession(snap.context, for: .qqMusic)
+                await self.root.providerRegistry.publishSessionSnapshot(snap, for: .qqMusic)
             }
         }
         sessionSyncTask = Task { [weak self] in

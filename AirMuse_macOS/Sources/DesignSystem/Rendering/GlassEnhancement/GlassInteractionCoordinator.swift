@@ -15,8 +15,34 @@ public enum VisualizerEffectMode: String, CaseIterable, Sendable {
     case mercurySpectrum
     /// 3-band (bass/mid/treble) floating glass droplets that merge and separate on beats.
     case triBandDroplets
+    /// LOML diamond robot head with eyes and deployable Liquid Glass spectrum arms.
+    case lomlRobot
     /// Disables foreground motion, keeping a clean continuous album cover window.
     case staticCover
+}
+
+public enum VisualizerRobotEyeStyle: String, CaseIterable, Sendable {
+    /// Deep tinted glass eye lenses.
+    case darkGlass
+    /// Translucent crystal glass eye lenses.
+    case clearCrystal
+    /// Hides the eyes to reveal the original LOML diamond logo.
+    case hidden
+}
+
+public enum VisualizerRobotHeadMotionStyle: String, CaseIterable, Sendable {
+    /// Automatically adapts between slow sway and fast beat nods based on detected BPM.
+    case autoBpm
+    /// Gentle left-right pendulum sway synced to slow tempos.
+    case slowSway
+    /// Fast-tempo nod A: crisp downward punch on kicks with elastic rebound.
+    case beatNodPunch
+    /// Fast-tempo nod B: upbeat double-bounce nod on beat and half-beat.
+    case doubleBounceNod
+    /// Fast-tempo nod C: alternating diagonal headbang nod with tilt.
+    case rockHeadbang
+    /// Pure in-place scale pulse without swaying or nodding.
+    case pulseOnly
 }
 
 public enum VisualizerAudioSourceMode: String, CaseIterable, Sendable {
@@ -51,6 +77,13 @@ public final class GlassInteractionCoordinator {
         static let visualizerCoverBleedEnabled = "mlog.ui.visualizer.coverBleedEnabled"
         static let visualizerCoverOpacity = "mlog.ui.visualizer.coverOpacity"
         static let visualizerAudioSourceMode = "mlog.ui.visualizer.audioSourceMode"
+        static let visualizerRobotIntensity = "mlog.ui.visualizer.robot.intensity"
+        static let visualizerRobotArmWidth = "mlog.ui.visualizer.robot.armWidth"
+        static let visualizerRobotArmGap = "mlog.ui.visualizer.robot.armGap"
+        static let visualizerRobotHeadSize = "mlog.ui.visualizer.robot.headSize"
+        static let visualizerRobotArmCountPerSide = "mlog.ui.visualizer.robot.armCountPerSide"
+        static let visualizerRobotEyeStyle = "mlog.ui.visualizer.robot.eyeStyle"
+        static let visualizerRobotHeadMotionStyle = "mlog.ui.visualizer.robot.headMotionStyle"
     }
 
     public var renderMode: MLogRenderMode {
@@ -180,6 +213,94 @@ public final class GlassInteractionCoordinator {
         }
     }
 
+    /// Spectrum intensity multiplier for LOML Robot mode (0.15 .. 1.0).
+    public var visualizerRobotIntensity: CGFloat {
+        didSet {
+            let clamped = min(max(visualizerRobotIntensity, 0.15), 1.0)
+            if abs(visualizerRobotIntensity - clamped) > 0.001 {
+                visualizerRobotIntensity = clamped
+                return
+            }
+            guard abs(oldValue - visualizerRobotIntensity) > 0.001 else { return }
+            UserDefaults.standard.set(Double(visualizerRobotIntensity), forKey: Keys.visualizerRobotIntensity)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Nominal spectrum arm bar width for LOML Robot mode (6 .. 36).
+    public var visualizerRobotArmWidth: CGFloat {
+        didSet {
+            let clamped = min(max(visualizerRobotArmWidth, 6.0), 36.0)
+            if abs(visualizerRobotArmWidth - clamped) > 0.001 {
+                visualizerRobotArmWidth = clamped
+                return
+            }
+            guard abs(oldValue - visualizerRobotArmWidth) > 0.001 else { return }
+            UserDefaults.standard.set(Double(visualizerRobotArmWidth), forKey: Keys.visualizerRobotArmWidth)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Nominal spacing between spectrum arms for LOML Robot mode (4 .. 36).
+    public var visualizerRobotArmGap: CGFloat {
+        didSet {
+            let clamped = min(max(visualizerRobotArmGap, 4.0), 36.0)
+            if abs(visualizerRobotArmGap - clamped) > 0.001 {
+                visualizerRobotArmGap = clamped
+                return
+            }
+            guard abs(oldValue - visualizerRobotArmGap) > 0.001 else { return }
+            UserDefaults.standard.set(Double(visualizerRobotArmGap), forKey: Keys.visualizerRobotArmGap)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Nominal diamond head size for LOML Robot mode (40 .. 120).
+    public var visualizerRobotHeadSize: CGFloat {
+        didSet {
+            let clamped = min(max(visualizerRobotHeadSize, 40.0), 120.0)
+            if abs(visualizerRobotHeadSize - clamped) > 0.001 {
+                visualizerRobotHeadSize = clamped
+                return
+            }
+            guard abs(oldValue - visualizerRobotHeadSize) > 0.001 else { return }
+            UserDefaults.standard.set(Double(visualizerRobotHeadSize), forKey: Keys.visualizerRobotHeadSize)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Number of deployable spectrum arms per side for LOML Robot mode (2 .. 6).
+    public var visualizerRobotArmCountPerSide: Int {
+        didSet {
+            let clamped = min(max(visualizerRobotArmCountPerSide, 2), 6)
+            if visualizerRobotArmCountPerSide != clamped {
+                visualizerRobotArmCountPerSide = clamped
+                return
+            }
+            guard oldValue != visualizerRobotArmCountPerSide else { return }
+            UserDefaults.standard.set(visualizerRobotArmCountPerSide, forKey: Keys.visualizerRobotArmCountPerSide)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Eye lens rendering style for LOML Robot mode.
+    public var visualizerRobotEyeStyle: VisualizerRobotEyeStyle {
+        didSet {
+            guard oldValue != visualizerRobotEyeStyle else { return }
+            UserDefaults.standard.set(visualizerRobotEyeStyle.rawValue, forKey: Keys.visualizerRobotEyeStyle)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
+    /// Rhythm / BPM-driven head animation style for LOML Robot mode.
+    public var visualizerRobotHeadMotionStyle: VisualizerRobotHeadMotionStyle {
+        didSet {
+            guard oldValue != visualizerRobotHeadMotionStyle else { return }
+            UserDefaults.standard.set(visualizerRobotHeadMotionStyle.rawValue, forKey: Keys.visualizerRobotHeadMotionStyle)
+            NotificationCenter.default.post(name: Self.modeDidChangeNotification, object: self)
+        }
+    }
+
     public var isEnhancedMode: Bool {
         renderMode == .enhanced
     }
@@ -236,7 +357,7 @@ public final class GlassInteractionCoordinator {
            let effect = VisualizerEffectMode(rawValue: rawEffect) {
             self.visualizerEffectMode = effect
         } else {
-            self.visualizerEffectMode = .opticalVU
+            self.visualizerEffectMode = .lomlRobot
         }
 
         if UserDefaults.standard.object(forKey: Keys.visualizerCoverBleedEnabled) != nil {
@@ -257,6 +378,50 @@ public final class GlassInteractionCoordinator {
             self.visualizerAudioSourceMode = audio
         } else {
             self.visualizerAudioSourceMode = .coreAudioTap
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerRobotIntensity) != nil {
+            self.visualizerRobotIntensity = CGFloat(min(max(UserDefaults.standard.double(forKey: Keys.visualizerRobotIntensity), 0.15), 1.0))
+        } else {
+            self.visualizerRobotIntensity = 1.0
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerRobotArmWidth) != nil {
+            self.visualizerRobotArmWidth = CGFloat(min(max(UserDefaults.standard.double(forKey: Keys.visualizerRobotArmWidth), 6.0), 36.0))
+        } else {
+            self.visualizerRobotArmWidth = 22.0
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerRobotArmGap) != nil {
+            self.visualizerRobotArmGap = CGFloat(min(max(UserDefaults.standard.double(forKey: Keys.visualizerRobotArmGap), 4.0), 36.0))
+        } else {
+            self.visualizerRobotArmGap = 24.0
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerRobotHeadSize) != nil {
+            self.visualizerRobotHeadSize = CGFloat(min(max(UserDefaults.standard.double(forKey: Keys.visualizerRobotHeadSize), 40.0), 120.0))
+        } else {
+            self.visualizerRobotHeadSize = 104.0
+        }
+
+        if UserDefaults.standard.object(forKey: Keys.visualizerRobotArmCountPerSide) != nil {
+            self.visualizerRobotArmCountPerSide = min(max(UserDefaults.standard.integer(forKey: Keys.visualizerRobotArmCountPerSide), 2), 6)
+        } else {
+            self.visualizerRobotArmCountPerSide = 5
+        }
+
+        if let rawEye = UserDefaults.standard.string(forKey: Keys.visualizerRobotEyeStyle),
+           let eye = VisualizerRobotEyeStyle(rawValue: rawEye) {
+            self.visualizerRobotEyeStyle = eye
+        } else {
+            self.visualizerRobotEyeStyle = .darkGlass
+        }
+
+        if let rawMotion = UserDefaults.standard.string(forKey: Keys.visualizerRobotHeadMotionStyle),
+           let motion = VisualizerRobotHeadMotionStyle(rawValue: rawMotion) {
+            self.visualizerRobotHeadMotionStyle = motion
+        } else {
+            self.visualizerRobotHeadMotionStyle = .autoBpm
         }
     }
 }

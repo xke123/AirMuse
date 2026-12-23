@@ -42,6 +42,7 @@ open class LyricsView: NSView {
     private var transitionMiniOverride: Bool? = nil
     private var lastPlaybackPositionMs: Int64 = 0
     private var loadedSearchTrackKey: String? = nil
+    private var lastScrollViewportHeight: CGFloat = 0
 
     /// M18: Manual scroll pause state; resets on resume click, track switch, or view hide.
     public private(set) var isManualScrollPaused: Bool = false
@@ -294,7 +295,7 @@ open class LyricsView: NSView {
             x: 8,
             y: barH + 6,
             width: max(60, bounds.width - 16),
-            height: max(80, bounds.height - barH - 14)
+            height: max(40, bounds.height - barH - 10)
         )
         searchResultsPanel.isHidden = !isSearchPanelVisible
 
@@ -313,7 +314,40 @@ open class LyricsView: NSView {
         searchResultsButton.frame = NSRect(x: max(140, bounds.width - searchBtnW - 12), y: 5, width: searchBtnW, height: 22)
         offsetLabel.frame = NSRect(x: 70, y: 2, width: max(60, searchResultsButton.frame.minX - 76), height: 24)
 
+        let viewportH = scrollView.contentView.bounds.height
+        updateLyricsVerticalMetrics(forViewportHeight: viewportH)
         updateDocumentFrame()
+        if abs(viewportH - lastScrollViewportHeight) > 1.0 {
+            lastScrollViewportHeight = viewportH
+            if !isManualScrollPaused && activeLineIndex >= 0 && !currentDocument.lines.isEmpty {
+                scrollToLine(index: activeLineIndex, immediate: true)
+            }
+        }
+    }
+
+    private func updateLyricsVerticalMetrics(forViewportHeight viewportH: CGFloat) {
+        guard viewportH > 10 else { return }
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let isCompact = viewportH < 160.0 * s
+        let targetSpacing: CGFloat = isCompact ? 10.0 : 18.0
+        if abs(documentView.spacing - targetSpacing) > 0.5 {
+            documentView.spacing = targetSpacing
+        }
+
+        let targetTop: CGFloat
+        let targetBottom: CGFloat
+        if !currentDocument.isSynced && !currentDocument.lines.isEmpty {
+            targetTop = 14.0
+            targetBottom = 20.0
+        } else {
+            let centeredPad = min(100.0, max(12.0, floor((viewportH - 22.0) * 0.5)))
+            targetTop = centeredPad
+            targetBottom = centeredPad
+        }
+        let current = documentView.edgeInsets
+        if abs(current.top - targetTop) > 0.5 || abs(current.bottom - targetBottom) > 0.5 {
+            documentView.edgeInsets = NSEdgeInsets(top: targetTop, left: 20, bottom: targetBottom, right: 20)
+        }
     }
 
     private func updateDocumentFrame() {
@@ -402,6 +436,7 @@ open class LyricsView: NSView {
             documentView.addArrangedSubview(lineView)
         }
 
+        updateLyricsVerticalMetrics(forViewportHeight: scrollView.contentView.bounds.height)
         needsLayout = true
         layoutSubtreeIfNeeded()
         updateDocumentFrame()
@@ -443,7 +478,7 @@ open class LyricsView: NSView {
 
         let adjustedMs = effectiveMs - currentOffsetMs
 
-        if let firstLine = currentDocument.lines.first, adjustedMs < firstLine.timeMs {
+        if let firstLine = currentDocument.lines.first, adjustedMs + 150 < firstLine.timeMs {
             if activeLineIndex != -1 {
                 resetToTop()
             }
@@ -534,15 +569,10 @@ open class LyricsView: NSView {
         documentView.layoutSubtreeIfNeeded()
         updateDocumentFrame()
 
-        let targetY: CGFloat
-        if index <= 0 {
-            targetY = 0
-        } else {
-            let view = subviews[index]
-            let rawY = view.frame.origin.y - (scrollView.contentView.bounds.height / 2) + (view.frame.height / 2)
-            let maxY = max(0, documentView.frame.height - scrollView.contentView.bounds.height)
-            targetY = max(0, min(maxY, rawY))
-        }
+        let view = subviews[index]
+        let rawY = view.frame.origin.y - (scrollView.contentView.bounds.height / 2) + (view.frame.height / 2)
+        let maxY = max(0, documentView.frame.height - scrollView.contentView.bounds.height)
+        let targetY = max(0, min(maxY, rawY))
 
         stopScrollDriver()
         let key = TransitionKey(owner: lyricsMotionID, channel: "scroll")

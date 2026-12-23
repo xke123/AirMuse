@@ -20,6 +20,7 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public var onSearchQuery: ((String, Int) -> Void)?
     public var onSearchSubmit: ((String, Int) -> Void)?
     public var onSearchModeChanged: ((Bool) -> Void)?
+    public var onSearchFieldEmpty: (() -> Void)?
     public var onSearchSubTagExpandToggle: (() -> Void)?
     public var onSearchSubTagClear: (() -> Void)?
     public var onArtistBack: (() -> Void)?
@@ -29,6 +30,9 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     public var onToggleLog: (() -> Void)?
     public var onToggleAccount: (() -> Void)?
     public var onClose: (() -> Void)?
+
+    public var autoSearchOnTyping: Bool = true
+    public private(set) var isSearchScopeVisible: Bool = true
 
     public private(set) var selectedTabIndex: Int = 0
     public private(set) var isSearchMode: Bool = false
@@ -371,12 +375,14 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         let clampedX = min(max(leftLimit, centeredX), max(leftLimit, rightLimit - desiredW))
         tabControl.frame = NSRect(x: clampedX, y: (h - tabH) * 0.5, width: desiredW, height: tabH)
 
-        // Search Mode Layout: 3 capsules (Back | SearchField | Scope)
+        // Search Mode Layout: 3 capsules (Back | SearchField | Scope) or 2 capsules when scope is hidden
         let gap: CGFloat = 6
         let backW: CGFloat = h
         let maxScopeW = min(280.0, max(148.0, w * 0.56))
-        let scopeW = scopeTabControl.preferredWidth(maxWidth: maxScopeW)
-        let fieldCapW = max(60, w - backW - scopeW - gap * 2)
+        let scopeW = isSearchScopeVisible ? scopeTabControl.preferredWidth(maxWidth: maxScopeW) : 0
+        let fieldCapW = isSearchScopeVisible
+            ? max(60, w - backW - scopeW - gap * 2)
+            : max(60, w - backW - gap)
 
         searchGlassContainer.frame = NSRect(x: 0, y: 0, width: backW + gap + fieldCapW, height: h)
 
@@ -389,8 +395,11 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         searchIconView.frame = NSRect(x: 11, y: (h - 14) / 2, width: 14, height: 14)
         searchField.frame = NSRect(x: 28, y: (h - 20) / 2, width: max(30, fieldCapW - 36), height: 20)
 
-        let scopeH: CGFloat = 27
-        scopeTabControl.frame = NSRect(x: backW + gap + fieldCapW + gap, y: (h - scopeH) * 0.5, width: scopeW, height: scopeH)
+        scopeTabControl.isHidden = !isSearchScopeVisible
+        if isSearchScopeVisible {
+            let scopeH: CGFloat = 27
+            scopeTabControl.frame = NSRect(x: backW + gap + fieldCapW + gap, y: (h - scopeH) * 0.5, width: scopeW, height: scopeH)
+        }
 
         // Artist Mode Layout: 3 Liquid Glass capsules (Back | ArtistName | PlayTop)
         artistContainer.frame = bounds
@@ -489,12 +498,18 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         }
     }
 
-    public func setArtistMode(_ active: Bool, artistName: String = "", animated: Bool = true) {
+    public func setArtistMode(
+        _ active: Bool,
+        artistName: String = "",
+        accentColor: NSColor? = nil,
+        animated: Bool = true
+    ) {
         isArtistMode = active
         if active {
             isSubPageMode = false
             subPageContainer.isHidden = true
             artistTitleLabel.stringValue = artistName
+            artistPlayButton.contentTintColor = accentColor ?? NSColor(red: 0.98, green: 0.25, blue: 0.38, alpha: 1.0)
             glassView.isHidden = true
             navContainer.isHidden = true
             searchContainer.isHidden = true
@@ -582,6 +597,16 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
             win.makeKey()
         }
         win.makeFirstResponder(searchField)
+    }
+
+    public func setSearchScopeVisible(_ visible: Bool) {
+        isSearchScopeVisible = visible
+        scopeTabControl.isHidden = !visible
+        if !visible {
+            currentScope = 0
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     public func setSearchScopeTitles(catalog: String, library: String) {
@@ -695,6 +720,12 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
     @objc private func searchQueryChanged(_ sender: NSSearchField) {
         debounceTask?.cancel()
         let text = sender.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !autoSearchOnTyping {
+            if text.isEmpty {
+                onSearchFieldEmpty?()
+            }
+            return
+        }
         if text.isEmpty {
             triggerSearch(recordHistory: false)
             return
@@ -710,7 +741,11 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
         debounceTask?.cancel()
         searchField.stringValue = ""
         focusSearchField()
-        triggerSearch(recordHistory: false)
+        if !autoSearchOnTyping {
+            onSearchFieldEmpty?()
+        } else {
+            triggerSearch(recordHistory: false)
+        }
     }
 
     @objc private func searchFieldSubmitted(_ sender: NSSearchField) {
@@ -738,7 +773,11 @@ open class LibraryTopBarView: NSView, NSSearchFieldDelegate {
             if !searchField.stringValue.isEmpty {
                 debounceTask?.cancel()
                 searchField.stringValue = ""
-                triggerSearch(recordHistory: false)
+                if !autoSearchOnTyping {
+                    onSearchFieldEmpty?()
+                } else {
+                    triggerSearch(recordHistory: false)
+                }
             } else {
                 searchBackClicked()
             }

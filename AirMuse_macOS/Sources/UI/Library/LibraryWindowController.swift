@@ -65,8 +65,10 @@ open class LibraryWindowController: NSWindowController {
     private let searchHistoryExpand = SearchHistoryExpandView()
     private let subTagExpandView = BrowseSubTagExpandView()
     private let chartCountryExpandView = ChartCountryExpandView()
+    private let sidebarFilterExpandView = SidebarFilterExpandView()
     private let artistSidebarHeader = ArtistSidebarHeaderView()
     private let searchTopResultSidebar = SearchTopResultSidebarView()
+    private let searchSingerHeader = SearchSingerHeaderView()
     private let unauthenticatedGuideView = LibraryUnauthenticatedGuideView()
     private lazy var queueDockView = LiquidFusionQueueDockView(coordinator: coordinator)
 
@@ -129,6 +131,8 @@ open class LibraryWindowController: NSWindowController {
     private var selectedChipByTab: [Int: BrowseChipModel] = [:]
     private var activeFilterRouteByTab: [Int: BrowseRoute] = [:]
     private var filterMenuByTab: [Int: BrowseFilterMenuModel] = [:]
+    private var sidebarFilterMenusByTab: [Int: [BrowseFilterMenuModel]] = [:]
+    private var expandedSidebarFilterIndex: Int?
     private var loadedSearchBrowseSections: [BrowseSectionModel] = []
     private var searchSections: [BrowseSectionModel] = []
     private var activeSearchSectionIndex: Int = 0
@@ -139,6 +143,8 @@ open class LibraryWindowController: NSWindowController {
     private var searchTopResult: SearchTopResultModel?
     private var topResultQuery: String?
     private var isSearchSidebarShowingChips: Bool = false
+    private var qqHotSearchQueries: [String] = []
+    private var qqHotSearchTask: Task<Void, Never>?
     private var currentLibraryScopeTitle: String = "资料库"
     private var artistStack: [MusicArtistDetail] = []
     private var activeArtistSectionIndex: Int = 0
@@ -239,6 +245,7 @@ open class LibraryWindowController: NSWindowController {
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
+        qqHotSearchTask?.cancel()
         detailLoadTask?.cancel()
         artistLoadTask?.cancel()
         subPageLoadTask?.cancel()
@@ -315,11 +322,14 @@ open class LibraryWindowController: NSWindowController {
         container.addSubview(artistSidebarHeader)
         searchTopResultSidebar.isHidden = true
         container.addSubview(searchTopResultSidebar)
+        searchSingerHeader.isHidden = true
+        container.addSubview(searchSingerHeader)
         container.addSubview(contentView)
         // topBar floats above contentView so scrolled cards pass underneath its Liquid Glass pill
         container.addSubview(topBar)
         container.addSubview(subTagExpandView)
         container.addSubview(chartCountryExpandView)
+        container.addSubview(sidebarFilterExpandView)
         container.addSubview(searchHistoryExpand)
         unauthenticatedGuideView.isHidden = true
         unauthenticatedGuideView.onLoginClicked = { [weak self] in
@@ -399,27 +409,41 @@ open class LibraryWindowController: NSWindowController {
         let fullContentH = max(10, bounds.height - padding * 2)
         contentView.topContentInset = topBarH + padding
 
-        if (topBar.isSearchMode && !isSearchResultsActive) && !topBar.isArtistMode {
+        if (topBar.isSearchMode && !isSearchResultsActive) && !topBar.isArtistMode && currentBrowsingProviderID != .qqMusic {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
             searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isSubPageMode && activeSubPageSections.count <= 1 {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
             searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = true
             contentView.frame = NSRect(x: padding, y: padding, width: bounds.width - padding * 2, height: fullContentH)
         } else if topBar.isArtistMode {
             let headerH = artistSidebarHeader.preferredHeight(forWidth: sidebarW)
             let headerGap: CGFloat = 6
             searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = true
             artistSidebarHeader.isHidden = false
             artistSidebarHeader.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: headerH)
             sidebar.isHidden = false
             sidebar.frame = NSRect(x: padding, y: sidebarY + headerH + headerGap, width: sidebarW, height: max(40, sidebarH - headerH - headerGap))
             contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
+        } else if topBar.isSearchMode && isSearchResultsActive && currentBrowsingProviderID == .qqMusic && searchTopResult != nil {
+            let headerH = searchSingerHeader.preferredHeight(forWidth: sidebarW)
+            let headerGap: CGFloat = 6
+            artistSidebarHeader.isHidden = true
+            searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = false
+            searchSingerHeader.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: headerH)
+            sidebar.isHidden = false
+            sidebar.frame = NSRect(x: padding, y: sidebarY + headerH + headerGap, width: sidebarW, height: max(40, sidebarH - headerH - headerGap))
+            contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
         } else if topBar.isSearchMode && isSearchResultsActive && searchTopResult != nil {
             artistSidebarHeader.isHidden = true
+            searchSingerHeader.isHidden = true
             sidebar.isHidden = true
             searchTopResultSidebar.isHidden = false
             searchTopResultSidebar.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: sidebarH)
@@ -427,16 +451,17 @@ open class LibraryWindowController: NSWindowController {
         } else {
             artistSidebarHeader.isHidden = true
             searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = true
             sidebar.isHidden = false
             sidebar.frame = NSRect(x: padding, y: sidebarY, width: sidebarW, height: sidebarH)
             contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
         }
 
         topBar.layoutSubtreeIfNeeded()
-        let expandH = searchHistoryExpand.preferredHeight
         let boxFrame = topBar.searchBoxFrame
         let expandX = boxFrame.width > 20 ? (topBar.frame.minX + boxFrame.minX) : padding
         let expandW = boxFrame.width > 20 ? boxFrame.width : (bounds.width - padding * 2)
+        let expandH = searchHistoryExpand.preferredHeight(forWidth: expandW)
         searchHistoryExpand.frame = NSRect(
             x: expandX,
             y: topBar.frame.maxY + 4,
@@ -444,7 +469,17 @@ open class LibraryWindowController: NSWindowController {
             height: expandH
         )
         subTagExpandView.refreshLayout(topY: topBar.frame.maxY + 6)
-        chartCountryExpandView.refreshLayout(anchorInSuperview: nil, contentDisplayRectInSuperview: contentDisplayRectInContainer())
+        let contentDisplayRect = contentDisplayRectInContainer()
+        chartCountryExpandView.refreshLayout(anchorInSuperview: nil, contentDisplayRectInSuperview: contentDisplayRect)
+        let expandedFilterAnchor: NSRect?
+        if let idx = expandedSidebarFilterIndex,
+           let btnView = sidebar.filterButtonView(at: idx),
+           btnView.window != nil {
+            expandedFilterAnchor = btnView.convert(btnView.bounds, to: panel.contentView)
+        } else {
+            expandedFilterAnchor = nil
+        }
+        sidebarFilterExpandView.refreshLayout(anchorInSuperview: expandedFilterAnchor, contentDisplayRectInSuperview: contentDisplayRect)
         queueDockView.bottomBarHeight = capH
         queueDockView.frame = pBounds
         unauthenticatedGuideView.frame = bounds
@@ -453,10 +488,12 @@ open class LibraryWindowController: NSWindowController {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
             searchTopResultSidebar.isHidden = true
+            searchSingerHeader.isHidden = true
             contentView.isHidden = true
             searchHistoryExpand.isHidden = true
             subTagExpandView.setExpanded(false, anchorRect: .zero, animated: false)
             chartCountryExpandView.setExpanded(false, animated: false)
+            collapseSidebarFilterExpand(animated: false)
         }
     }
 
@@ -579,6 +616,7 @@ open class LibraryWindowController: NSWindowController {
             searchHistoryExpand.isHidden = true
             subTagExpandView.setExpanded(false, anchorRect: .zero, animated: false)
             chartCountryExpandView.setExpanded(false, animated: false)
+            collapseSidebarFilterExpand(animated: false)
         } else {
             unauthenticatedGuideView.isHidden = true
             topBar.isHidden = false
@@ -610,6 +648,7 @@ open class LibraryWindowController: NSWindowController {
 
         collapseSubTagExpand(animated: false)
         chartCountryExpandView.setExpanded(false, animated: false)
+        collapseSidebarFilterExpand(animated: false)
         exitSearchModeCleanup()
         if topBar.isArtistMode {
             exitArtistPagesRestoringOrigin()
@@ -618,10 +657,13 @@ open class LibraryWindowController: NSWindowController {
             exitAllBrowseSubPages()
         }
         currentLibraryScopeTitle = Self.libraryScopeTitle(for: defaultBrowseTabs(for: providerID))
+        topBar.setSearchScopeVisible(providerID != .qqMusic)
+        topBar.autoSearchOnTyping = (providerID != .qqMusic)
         topBar.setSearchScopeTitles(
             catalog: providerID.displayName,
             library: currentLibraryScopeTitle
         )
+        searchHistoryExpand.updateHotSearches(providerID == .qqMusic ? qqHotSearchQueries : [])
         activeTabIndex = 0
         activeCategoryIndex = 0
         loadedEditorialSections.removeAll()
@@ -630,6 +672,8 @@ open class LibraryWindowController: NSWindowController {
         selectedChipByTab.removeAll()
         activeFilterRouteByTab.removeAll()
         filterMenuByTab.removeAll()
+        sidebarFilterMenusByTab.removeAll()
+        sidebar.setFilterButtons([])
         loadedSearchBrowseSections.removeAll()
         syncTopBarSubTagState(animated: false)
 
@@ -686,6 +730,15 @@ open class LibraryWindowController: NSWindowController {
                 BrowseTabDescriptor(id: "library", title: "媒体库", symbolName: "music.note.list")
             ]
         }
+        if providerID == .qqMusic {
+            return [
+                BrowseTabDescriptor(id: "home", title: "首页", symbolName: "house"),
+                BrowseTabDescriptor(id: "discover", title: "新发现", symbolName: "safari"),
+                BrowseTabDescriptor(id: "playlists", title: "歌单", symbolName: "music.note.list"),
+                BrowseTabDescriptor(id: "radar", title: "雷达", symbolName: "dot.radiowaves.left.and.right"),
+                BrowseTabDescriptor(id: "mine", title: "我的", symbolName: "person.crop.circle")
+            ]
+        }
         return [
             BrowseTabDescriptor(id: "home", title: "主页", symbolName: "house"),
             BrowseTabDescriptor(id: "browse", title: "新发现", symbolName: "square.grid.2x2"),
@@ -710,6 +763,16 @@ open class LibraryWindowController: NSWindowController {
             case 0: return ("home", false)
             case 1: return ("explore", false)
             case 2: return ("library", true)
+            default: return ("home", false)
+            }
+        }
+        if providerID == .qqMusic {
+            switch tabIndex {
+            case 0: return ("home", false)
+            case 1: return ("discover", false)
+            case 2: return ("playlists", false)
+            case 3: return ("radar", false)
+            case 4: return ("mine", true)
             default: return ("home", false)
             }
         }
@@ -771,8 +834,11 @@ open class LibraryWindowController: NSWindowController {
                         self.selectedChipByTab.removeAll()
                         self.activeFilterRouteByTab.removeAll()
                         self.filterMenuByTab.removeAll()
+                        self.sidebarFilterMenusByTab.removeAll()
+                        self.sidebar.setFilterButtons([])
                         self.collapseSubTagExpand(animated: false)
                         self.chartCountryExpandView.setExpanded(false, animated: false)
+                        self.collapseSidebarFilterExpand(animated: false)
                         self.syncTopBarSubTagState(animated: false)
                         self.updateUnauthenticatedGuideVisibility()
                     }
@@ -797,6 +863,7 @@ open class LibraryWindowController: NSWindowController {
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换主标签页: [\(self.tabTitle(tabIndex))] (索引: \(tabIndex))")
             self.collapseSubTagExpand(animated: true)
             self.chartCountryExpandView.setExpanded(false, animated: true)
+            self.collapseSidebarFilterExpand(animated: true)
             self.handleTabSelected(tabIndex)
         }
 
@@ -882,6 +949,14 @@ open class LibraryWindowController: NSWindowController {
             }
         }
 
+        topBar.onSearchFieldEmpty = { [weak self] in
+            guard let self, self.currentBrowsingProviderID == .qqMusic else { return }
+            self.searchHistoryExpand.updateHotSearches(self.qqHotSearchQueries)
+            self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
+            self.layoutViews()
+            self.searchHistoryExpand.setExpanded(self.searchHistoryExpand.hasContent)
+        }
+
         topBar.onSearchQuery = { [weak self] query, scope in
             let scopeName = (scope == 0) ? "\(self?.currentBrowsingProviderID.displayName ?? "") 曲库" : "个人资料库"
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户提交搜索: \"\(query)\" (检索范围: \(scopeName))")
@@ -905,7 +980,7 @@ open class LibraryWindowController: NSWindowController {
             self.searchHistoryStore.remove(query)
             self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
             self.layoutViews()
-            if self.searchHistoryStore.items.isEmpty {
+            if !self.searchHistoryExpand.hasContent {
                 self.searchHistoryExpand.setExpanded(false)
             }
         }
@@ -914,8 +989,10 @@ open class LibraryWindowController: NSWindowController {
             guard let self else { return }
             self.searchHistoryStore.clearAll()
             self.searchHistoryExpand.updateQueries([])
-            self.searchHistoryExpand.setExpanded(false)
             self.layoutViews()
+            if !self.searchHistoryExpand.hasContent {
+                self.searchHistoryExpand.setExpanded(false)
+            }
         }
 
         contentView.onReachedBottom = { [weak self] in
@@ -942,6 +1019,27 @@ open class LibraryWindowController: NSWindowController {
             self.activeCategoryIndex = 0
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换排行榜地区: [\(option.title)]")
             self.loadCurrentCategory(forceRefresh: false)
+        }
+
+        sidebarFilterExpandView.onSelectOption = { [weak self] option in
+            guard let self else { return }
+            let tabIndex = self.activeTabIndex
+            self.activeFilterRouteByTab[tabIndex] = option.route
+            self.activeCategoryIndex = 0
+            self.expandedSidebarFilterIndex = nil
+            self.sidebar.setExpandedFilterIndex(nil)
+            AppLogger.shared.log(category: .userAction, level: .info, message: "用户切换歌手筛选条件: [\(option.title)]")
+            self.loadCurrentCategory(forceRefresh: false)
+        }
+
+        sidebarFilterExpandView.onDismissed = { [weak self] in
+            guard let self else { return }
+            self.expandedSidebarFilterIndex = nil
+            self.sidebar.setExpandedFilterIndex(nil)
+        }
+
+        sidebar.onFilterButtonClicked = { [weak self] filterIndex, anchorView in
+            self?.toggleSidebarFilterExpand(at: filterIndex, relativeTo: anchorView)
         }
 
         contentView.onFooterActionClicked = { [weak self] in
@@ -995,6 +1093,21 @@ open class LibraryWindowController: NSWindowController {
             self?.handleTopResultAction(action)
         }
 
+        searchSingerHeader.onOpenSinger = { [weak self] card in
+            guard let self else { return }
+            self.openArtistPage(
+                artistID: card.identity.opaqueID,
+                isLibrary: card.identity.scope.isLibrary,
+                initialName: card.title,
+                artworkURL: card.artworkURL
+            )
+        }
+
+        searchSingerHeader.onPlayHotSongs = { [weak self] card in
+            guard let self else { return }
+            self.handleCardQueueAction(self.mediaCardItem(from: card), intent: .replaceAndPlay)
+        }
+
         topBar.onToggleLog = { [weak self] in
             AppLogger.shared.log(category: .userAction, level: .info, message: "用户打开运行诊断日志视窗")
             self?.onToggleLog?()
@@ -1014,6 +1127,7 @@ open class LibraryWindowController: NSWindowController {
         sidebar.onCategorySelected = { [weak self] categoryIndex in
             guard let self else { return }
             self.collapseSubTagExpand(animated: true)
+            self.collapseSidebarFilterExpand(animated: true)
             if self.topBar.isArtistMode {
                 self.selectArtistSection(at: categoryIndex)
             } else if self.topBar.isSubPageMode {
@@ -1201,11 +1315,12 @@ open class LibraryWindowController: NSWindowController {
 
         let categories = categoriesForTab(tabIndex)
         sidebar.setCategories(categories, selectedIndex: 0)
+        syncSidebarFilterButtons(forTab: tabIndex)
 
         loadCurrentCategory()
 
         // Asynchronously load remote dynamic categories only when no chip override is active
-        if selectedChipByTab[tabIndex] == nil {
+        if selectedChipByTab[tabIndex] == nil && currentBrowsingProviderID != .qqMusic {
             if tabIndex == 0 {
                 loadDynamicHomeSidebar()
             } else if tabIndex == 1 || tabIndex == 2 {
@@ -1251,11 +1366,13 @@ open class LibraryWindowController: NSWindowController {
             collapseSubTagExpand(animated: true)
         } else {
             chartCountryExpandView.setExpanded(false, animated: true)
+            collapseSidebarFilterExpand(animated: true)
             let selected = selectedChipByTab[activeTabIndex]
+            let selectedID = selected?.id ?? chips.first(where: { $0.isSelected })?.id
             subTagExpandView.configure(
                 tabTitle: tabTitle(activeTabIndex),
                 chips: chips,
-                selectedChipID: selected?.id
+                selectedChipID: selectedID
             )
             let anchor = topBar.convert(topBar.activeTabAnchorFrame, to: panel.contentView)
             subTagExpandView.setExpanded(true, anchorRect: anchor, topY: topBar.frame.maxY + 6, animated: true)
@@ -1275,9 +1392,12 @@ open class LibraryWindowController: NSWindowController {
         selectedChipByTab[tabIndex] = chip
         activeFilterRouteByTab.removeValue(forKey: tabIndex)
         filterMenuByTab.removeValue(forKey: tabIndex)
+        sidebarFilterMenusByTab.removeValue(forKey: tabIndex)
+        sidebar.setFilterButtons([])
         activeCategoryIndex = 0
         collapseSubTagExpand(animated: true)
         chartCountryExpandView.setExpanded(false, animated: true)
+        collapseSidebarFilterExpand(animated: true)
         syncTopBarSubTagState(animated: true)
         AppLogger.shared.log(category: .userAction, level: .info, message: "用户选择二级标签: [\(chip.title)]")
         loadCurrentCategory(forceRefresh: false)
@@ -1288,9 +1408,12 @@ open class LibraryWindowController: NSWindowController {
         selectedChipByTab.removeAll()
         activeFilterRouteByTab.removeAll()
         filterMenuByTab.removeAll()
+        sidebarFilterMenusByTab.removeAll()
+        sidebar.setFilterButtons([])
         activeCategoryIndex = 0
         collapseSubTagExpand(animated: true)
         chartCountryExpandView.setExpanded(false, animated: true)
+        collapseSidebarFilterExpand(animated: true)
         syncTopBarSubTagState(animated: true)
         guard hadSelection else { return }
         AppLogger.shared.log(category: .userAction, level: .info, message: "用户点击恢复全部，取消所有二级标签选择")
@@ -1310,6 +1433,7 @@ open class LibraryWindowController: NSWindowController {
     private func presentFilterMenu(relativeTo anchor: NSView) {
         guard let filterMenu = filterMenuByTab[activeTabIndex], !filterMenu.options.isEmpty else { return }
         collapseSubTagExpand(animated: true)
+        collapseSidebarFilterExpand(animated: true)
         if chartCountryExpandView.isExpanded {
             chartCountryExpandView.setExpanded(false, animated: true)
             return
@@ -1325,12 +1449,117 @@ open class LibraryWindowController: NSWindowController {
         )
     }
 
+    private func syncSidebarFilterButtons(forTab tabIndex: Int) {
+        guard !topBar.isSubPageMode, !topBar.isArtistMode, !topBar.isSearchMode else {
+            sidebar.setFilterButtons([])
+            return
+        }
+        let menus = sidebarFilterMenusByTab[tabIndex] ?? []
+        let items = menus.enumerated().map { idx, menu -> SidebarFilterButtonItem in
+            let selectedOpt = menu.options.first(where: { $0.isSelected }) ?? menu.options.first
+            let selectedValue = selectedOpt?.title ?? "全部"
+            let isActive = selectedValue != "全部" && selectedValue != "热门"
+            return SidebarFilterButtonItem(
+                id: "filter_\(idx)_\(menu.title)",
+                title: menu.title,
+                selectedValue: selectedValue,
+                isActive: isActive
+            )
+        }
+        sidebar.setFilterButtons(items, expandedIndex: expandedSidebarFilterIndex)
+    }
+
+    private func toggleSidebarFilterExpand(at filterIndex: Int, relativeTo anchor: NSView) {
+        let menus = sidebarFilterMenusByTab[activeTabIndex] ?? []
+        guard menus.indices.contains(filterIndex) else { return }
+        collapseSubTagExpand(animated: true)
+        chartCountryExpandView.setExpanded(false, animated: true)
+
+        if sidebarFilterExpandView.isExpanded && expandedSidebarFilterIndex == filterIndex {
+            collapseSidebarFilterExpand(animated: true)
+            return
+        }
+
+        let menu = menus[filterIndex]
+        expandedSidebarFilterIndex = filterIndex
+        sidebar.setExpandedFilterIndex(filterIndex)
+        let anchorInContainer = anchor.convert(anchor.bounds, to: panel.contentView)
+        let contentRect = contentDisplayRectInContainer()
+        sidebarFilterExpandView.configure(title: menu.title, options: menu.options)
+        sidebarFilterExpandView.setExpanded(
+            true,
+            anchorInSuperview: anchorInContainer,
+            contentDisplayRectInSuperview: contentRect,
+            animated: true
+        )
+    }
+
+    private func collapseSidebarFilterExpand(animated: Bool) {
+        expandedSidebarFilterIndex = nil
+        sidebar.setExpandedFilterIndex(nil)
+        if sidebarFilterExpandView.isExpanded || !sidebarFilterExpandView.isHidden {
+            sidebarFilterExpandView.setExpanded(false, animated: animated)
+        }
+    }
+
     private func handleCategorySelected(_ categoryIndex: Int) {
+        if !(sidebarFilterMenusByTab[activeTabIndex] ?? []).isEmpty,
+           activeFilterRouteByTab[activeTabIndex] != nil {
+            activeFilterRouteByTab.removeValue(forKey: activeTabIndex)
+            collapseSidebarFilterExpand(animated: true)
+        }
         self.activeCategoryIndex = categoryIndex
         loadCurrentCategory()
     }
 
     private func categoriesForTab(_ tabIndex: Int) -> [SidebarCategory] {
+        if currentBrowsingProviderID == .qqMusic {
+            if let dynamic = loadedEditorialSections[tabIndex], !dynamic.isEmpty {
+                if !(sidebarFilterMenusByTab[tabIndex] ?? []).isEmpty,
+                   dynamic.count == 1,
+                   dynamic[0].id == "qq_artists_hot" {
+                    return [SidebarCategory(id: dynamic[0].id, title: "热门歌手")]
+                }
+                return dynamic.map { cat in
+                    SidebarCategory(
+                        id: cat.id,
+                        title: cat.title,
+                        iconName: nil,
+                        groupID: cat.groupID,
+                        groupTitle: cat.groupTitle
+                    )
+                }
+            }
+            switch tabIndex {
+            case 0:
+                return [
+                    SidebarCategory(id: "qq_home_pl_rec", title: "为你推荐", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_pl_3317", title: "官方歌单", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_pl_71", title: "情歌", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_pl_3056", title: "网络歌曲", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_pl_59", title: "经典", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_pl_64", title: "KTV热歌", groupID: "qq_home_hot_playlists", groupTitle: "热门歌单"),
+                    SidebarCategory(id: "qq_home_ns_5", title: "最新", groupID: "qq_home_new_songs", groupTitle: "新歌首发"),
+                    SidebarCategory(id: "qq_home_ns_1", title: "内地", groupID: "qq_home_new_songs", groupTitle: "新歌首发"),
+                    SidebarCategory(id: "qq_home_ns_6", title: "港台", groupID: "qq_home_new_songs", groupTitle: "新歌首发"),
+                    SidebarCategory(id: "qq_home_ns_2", title: "欧美", groupID: "qq_home_new_songs", groupTitle: "新歌首发"),
+                    SidebarCategory(id: "qq_home_ns_4", title: "韩国", groupID: "qq_home_new_songs", groupTitle: "新歌首发"),
+                    SidebarCategory(id: "qq_home_ns_3", title: "日本", groupID: "qq_home_new_songs", groupTitle: "新歌首发")
+                ]
+            case 1:
+                return [
+                    SidebarCategory(id: "qq_discover_charts", title: "排行榜")
+                ]
+            case 2:
+                return [SidebarCategory(id: "qq_pl_pending", title: "分类歌单")]
+            case 3:
+                return [SidebarCategory(id: "qq_radar_pending", title: "雷达电台")]
+            case 4:
+                return [SidebarCategory(id: "qq_mine_pending", title: "我喜欢的音乐")]
+            default:
+                return []
+            }
+        }
         if currentBrowsingProviderID == .youtubeMusic {
             if let dynamic = loadedEditorialSections[tabIndex], !dynamic.isEmpty {
                 return dynamic.enumerated().map { idx, cat in
@@ -1541,12 +1770,18 @@ open class LibraryWindowController: NSWindowController {
         } else {
             filterMenuByTab.removeValue(forKey: tabIndex)
         }
+        if !page.sidebarFilterMenus.isEmpty {
+            sidebarFilterMenusByTab[tabIndex] = page.sidebarFilterMenus
+        } else {
+            sidebarFilterMenusByTab.removeValue(forKey: tabIndex)
+        }
         if activeTabIndex == tabIndex && !topBar.isSubPageMode && !topBar.isArtistMode {
             let categories = categoriesForTab(tabIndex)
             let prevIndex = min(activeCategoryIndex, max(0, categories.count - 1))
             if !categories.isEmpty {
                 sidebar.setCategories(categories, selectedIndex: prevIndex)
             }
+            syncSidebarFilterButtons(forTab: tabIndex)
             contentView.setFilterMenu(title: filterMenuByTab[tabIndex]?.title)
             syncTopBarSubTagState(animated: true)
         }
@@ -1584,7 +1819,10 @@ open class LibraryWindowController: NSWindowController {
                         title: existing.title,
                         sections: mergedSections,
                         chips: existing.chips.isEmpty ? nextPage.chips : existing.chips,
-                        nextPageCursor: nextPage.nextPageCursor
+                        nextPageCursor: nextPage.nextPageCursor,
+                        filterMenu: existing.filterMenu,
+                        sidebarFilterMenus: existing.sidebarFilterMenus,
+                        topResult: existing.topResult
                     )
                     self.loadedBrowsePages[route] = existing
                     self.loadedEditorialSections[tabIndex] = mergedSections
@@ -1628,11 +1866,17 @@ open class LibraryWindowController: NSWindowController {
             } else {
                 filterMenuByTab.removeValue(forKey: targetTab)
             }
+            if !cached.sidebarFilterMenus.isEmpty {
+                sidebarFilterMenusByTab[targetTab] = cached.sidebarFilterMenus
+            } else {
+                sidebarFilterMenusByTab.removeValue(forKey: targetTab)
+            }
             let cats = categoriesForTab(targetTab)
             if !cats.isEmpty {
                 let idx = min(targetCategory, cats.count - 1)
                 sidebar.setCategories(cats, selectedIndex: idx)
             }
+            syncSidebarFilterButtons(forTab: targetTab)
         }
 
         let categories = categoriesForTab(targetTab)
@@ -1732,17 +1976,54 @@ open class LibraryWindowController: NSWindowController {
     }
 
     private func fetchSection(forTab tabIndex: Int, categoryIndex: Int, route: BrowseRoute, browseService: BrowseService, registry: ProviderSessionRegistry) async throws -> BrowseSectionModel? {
+        let resolvedPage: BrowsePageModel
         if let cached = loadedBrowsePages[route], !cached.sections.isEmpty {
-            let idx = min(categoryIndex, cached.sections.count - 1)
-            return cached.sections[idx]
+            resolvedPage = cached
+        } else {
+            let pid = await registry.browsingProviderID ?? .appleMusic
+            let effectiveRoute = BrowseRoute(providerID: pid, scope: route.scope, kind: route.kind)
+            let (_, page) = try await browseService.fetchBrowsePage(route: effectiveRoute)
+            applyLoadedBrowsePage(page, forTab: tabIndex)
+            resolvedPage = page
         }
-        let pid = await registry.browsingProviderID ?? .appleMusic
-        let effectiveRoute = BrowseRoute(providerID: pid, scope: route.scope, kind: route.kind)
-        let (_, page) = try await browseService.fetchBrowsePage(route: effectiveRoute)
-        applyLoadedBrowsePage(page, forTab: tabIndex)
-        guard !page.sections.isEmpty else { return nil }
-        let idx = min(categoryIndex, page.sections.count - 1)
-        return page.sections[idx]
+        guard !resolvedPage.sections.isEmpty else { return nil }
+        let idx = min(categoryIndex, resolvedPage.sections.count - 1)
+        let section = resolvedPage.sections[idx]
+
+        // Lazy-load child section content on demand and cache it back into the page
+        if section.items.isEmpty, let lazyRoute = section.lazyRoute {
+            let (_, lazyPage) = try await browseService.fetchBrowsePage(route: lazyRoute)
+            let loaded = lazyPage.sections.first
+            let merged = BrowseSectionModel(
+                id: section.id,
+                title: section.title,
+                items: loaded?.items ?? [],
+                nextCursor: loaded?.nextCursor,
+                action: loaded?.action ?? section.action,
+                groupID: section.groupID,
+                groupTitle: section.groupTitle,
+                lazyRoute: (loaded?.items.isEmpty == false) ? nil : section.lazyRoute
+            )
+            if var latestPage = loadedBrowsePages[resolvedPage.route], latestPage.sections.indices.contains(idx) {
+                var updatedSections = latestPage.sections
+                updatedSections[idx] = merged
+                latestPage = BrowsePageModel(
+                    route: latestPage.route,
+                    title: latestPage.title,
+                    sections: updatedSections,
+                    chips: latestPage.chips,
+                    nextPageCursor: latestPage.nextPageCursor,
+                    filterMenu: latestPage.filterMenu,
+                    sidebarFilterMenus: latestPage.sidebarFilterMenus,
+                    topResult: latestPage.topResult
+                )
+                loadedBrowsePages[resolvedPage.route] = latestPage
+                loadedEditorialSections[tabIndex] = updatedSections
+            }
+            return merged
+        }
+
+        return section
     }
 
     // MARK: - Section Continuation & Actions ("更多" / "全部播放")
@@ -1799,7 +2080,7 @@ open class LibraryWindowController: NSWindowController {
                 let old = sections[targetSecIdx]
                 let updated = BrowseSectionModel(id: old.id, title: old.title, items: old.items + newModels, nextCursor: nextSec.nextCursor, action: old.action)
                 sections[targetSecIdx] = updated
-                page = BrowsePageModel(route: page.route, title: page.title, sections: sections, chips: page.chips, nextPageCursor: page.nextPageCursor)
+                page = BrowsePageModel(route: page.route, title: page.title, sections: sections, chips: page.chips, nextPageCursor: page.nextPageCursor, filterMenu: page.filterMenu, sidebarFilterMenus: page.sidebarFilterMenus, topResult: page.topResult)
                 self.loadedBrowsePages[targetRoute] = page
                 self.loadedEditorialSections[targetTab] = sections
                 self.applySectionActions(for: updated)
@@ -1844,6 +2125,8 @@ open class LibraryWindowController: NSWindowController {
     private func pushBrowseSubPage(route: BrowseRoute, title: String) {
         collapseSubTagExpand(animated: false)
         chartCountryExpandView.setExpanded(false, animated: false)
+        collapseSidebarFilterExpand(animated: false)
+        sidebar.setFilterButtons([])
         let snapshot = BrowseSubPageSnapshot(
             wasSubPage: topBar.isSubPageMode,
             title: activeSubPageTitle,
@@ -1972,6 +2255,7 @@ open class LibraryWindowController: NSWindowController {
             syncTopBarSubTagState(animated: false)
             let cats = categoriesForTab(snapshot.tabIndex)
             sidebar.setCategories(cats, selectedIndex: min(snapshot.categoryIndex, max(0, cats.count - 1)))
+            syncSidebarFilterButtons(forTab: snapshot.tabIndex)
             contentView.setColumnCountOverride(snapshot.columnCountOverride)
             layoutViews()
             contentView.setTitle(snapshot.contentTitle)
@@ -2009,6 +2293,7 @@ open class LibraryWindowController: NSWindowController {
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
+        qqHotSearchTask?.cancel()
         isLoadingNextSearchPage = false
         isSearchResultsActive = false
         searchSections = []
@@ -2020,7 +2305,10 @@ open class LibraryWindowController: NSWindowController {
         isSearchSidebarShowingChips = false
         searchTopResultSidebar.configure(topResult: nil)
         searchTopResultSidebar.isHidden = true
+        searchSingerHeader.configure(topResult: nil)
+        searchSingerHeader.isHidden = true
         collapseSubTagExpand(animated: false)
+        collapseSidebarFilterExpand(animated: false)
         topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
         searchHistoryExpand.setExpanded(false)
         contentView.setColumnCountOverride(nil)
@@ -2041,15 +2329,53 @@ open class LibraryWindowController: NSWindowController {
         isSearchSidebarShowingChips = false
         searchTopResultSidebar.configure(topResult: nil)
         searchTopResultSidebar.isHidden = true
+        searchSingerHeader.configure(topResult: nil)
+        searchSingerHeader.isHidden = true
         collapseSubTagExpand(animated: false)
+        collapseSidebarFilterExpand(animated: false)
         topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
 
+        if currentBrowsingProviderID == .qqMusic {
+            // QQ Music has no dedicated empty-state page: keep underlying tab content intact and show hot-search + history dropdown
+            searchHistoryExpand.updateHotSearches(qqHotSearchQueries)
+            searchHistoryExpand.updateQueries(searchHistoryStore.items)
+            layoutViews()
+            searchHistoryExpand.setExpanded(searchHistoryExpand.hasContent)
+            loadQQHotSearchIfNeeded()
+            return
+        }
+
+        sidebar.setFilterButtons([])
+        searchHistoryExpand.updateHotSearches([])
         searchHistoryExpand.updateQueries(searchHistoryStore.items)
         contentView.setColumnCountOverride(3)
         layoutViews()
         searchHistoryExpand.setExpanded(!searchHistoryStore.items.isEmpty)
 
         loadSearchBrowseCategories()
+    }
+
+    private func loadQQHotSearchIfNeeded() {
+        guard qqHotSearchQueries.isEmpty, let browseService else { return }
+        qqHotSearchTask?.cancel()
+        qqHotSearchTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let route = BrowseRoute(
+                providerID: .qqMusic,
+                scope: .catalog(region: nil),
+                kind: .section(id: "qq_hot_search", title: "热门搜索")
+            )
+            guard let (_, page) = try? await browseService.fetchBrowsePage(route: route),
+                  !Task.isCancelled else { return }
+            let queries = page.sections.first?.items.map(\.title).filter { !$0.isEmpty } ?? []
+            guard !queries.isEmpty else { return }
+            self.qqHotSearchQueries = Array(queries.prefix(5))
+            if self.currentBrowsingProviderID == .qqMusic && self.topBar.isSearchMode && !self.isSearchResultsActive {
+                self.searchHistoryExpand.updateHotSearches(self.qqHotSearchQueries)
+                self.layoutViews()
+                self.searchHistoryExpand.setExpanded(self.searchHistoryExpand.hasContent)
+            }
+        }
     }
 
     private func syncSearchTopBarSubTagState(animated: Bool) {
@@ -2068,6 +2394,7 @@ open class LibraryWindowController: NSWindowController {
             collapseSubTagExpand(animated: true)
         } else {
             chartCountryExpandView.setExpanded(false, animated: true)
+            collapseSidebarFilterExpand(animated: true)
             let scopeTitle = topBar.currentSearchScope == 1
                 ? currentLibraryScopeTitle
                 : currentBrowsingProviderID.displayName
@@ -2265,6 +2592,8 @@ open class LibraryWindowController: NSWindowController {
                 self.searchTopResult = nil
                 self.topResultQuery = nil
                 self.searchTopResultSidebar.configure(topResult: nil)
+                self.searchSingerHeader.configure(topResult: nil)
+                self.sidebar.setFilterButtons([])
                 self.sidebar.setCategories([], selectedIndex: 0)
                 self.contentView.setTitle("搜索失败: \(searchError.localizedDescription)")
                 self.contentView.displayItems([], animated: true)
@@ -2298,9 +2627,12 @@ open class LibraryWindowController: NSWindowController {
                 self.syncSearchTopBarSubTagState(animated: false)
             }
 
-            if sections.isEmpty && self.searchTopResult == nil {
+            let hasAnyItems = sections.contains(where: { !$0.items.isEmpty })
+            if (!hasAnyItems && self.searchTopResult == nil) || (sections.isEmpty && self.searchTopResult == nil) {
                 self.searchSections = []
                 self.searchTopResultSidebar.configure(topResult: nil)
+                self.searchSingerHeader.configure(topResult: nil)
+                self.sidebar.setFilterButtons([])
                 if !self.searchChips.isEmpty {
                     self.isSearchSidebarShowingChips = true
                     let chipCats = [SidebarCategory(id: "all", title: "全部")] + self.searchChips.map { SidebarCategory(id: $0.id, title: $0.title) }
@@ -2318,9 +2650,20 @@ open class LibraryWindowController: NSWindowController {
 
             self.searchHistoryStore.add(trimmed)
             self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
+            self.sidebar.setFilterButtons([])
 
-            if let topResult = self.searchTopResult {
+            if self.currentBrowsingProviderID == .qqMusic {
                 self.isSearchSidebarShowingChips = false
+                self.searchTopResultSidebar.configure(topResult: nil)
+                self.searchSingerHeader.configure(topResult: self.searchTopResult)
+                self.searchSections = sections
+                let sidebarCats = sections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                self.sidebar.setCategories(sidebarCats, selectedIndex: 0)
+                self.layoutViews()
+                self.selectSearchSection(at: 0, animated: true)
+            } else if let topResult = self.searchTopResult {
+                self.isSearchSidebarShowingChips = false
+                self.searchSingerHeader.configure(topResult: nil)
                 self.searchTopResultSidebar.configure(topResult: topResult)
                 let combinedItems = sections.flatMap(\.items)
                 let continuationSec = sections.first(where: { $0.nextCursor != nil })
@@ -2338,6 +2681,7 @@ open class LibraryWindowController: NSWindowController {
                 self.selectSearchSection(at: 0, animated: true)
             } else {
                 self.searchTopResultSidebar.configure(topResult: nil)
+                self.searchSingerHeader.configure(topResult: nil)
                 self.searchSections = sections
                 if sections.count >= 2 {
                     self.isSearchSidebarShowingChips = false
@@ -2660,10 +3004,10 @@ open class LibraryWindowController: NSWindowController {
                     id: it.id,
                     title: it.title,
                     artistName: it.subtitle,
-                    albumTitle: "Apple Music",
+                    albumTitle: currentBrowsingProviderID.displayName,
                     durationMs: 0,
                     artworkURL: it.artworkURL,
-                    providerID: "apple_music",
+                    providerID: it.providerID ?? currentBrowsingProviderID.rawValue,
                     providerTrackID: it.id
                 )
                 return QueueEntry(track: track, origin: currentBrowseOrigin(for: it))
@@ -2672,10 +3016,10 @@ open class LibraryWindowController: NSWindowController {
                 id: item.id,
                 title: item.title,
                 artistName: item.subtitle,
-                albumTitle: "Apple Music",
+                albumTitle: currentBrowsingProviderID.displayName,
                 durationMs: 0,
                 artworkURL: item.artworkURL,
-                providerID: "apple_music",
+                providerID: item.providerID ?? currentBrowsingProviderID.rawValue,
                 providerTrackID: item.id
             )
             let index = entries.firstIndex(where: { $0.track.id == clickedTrack.id }) ?? 0
@@ -2710,6 +3054,10 @@ open class LibraryWindowController: NSWindowController {
         detailLoadTask?.cancel()
         contentView.hideDetail()
         searchHistoryExpand.setExpanded(false)
+        collapseSubTagExpand(animated: false)
+        chartCountryExpandView.setExpanded(false, animated: false)
+        collapseSidebarFilterExpand(animated: false)
+        sidebar.setFilterButtons([])
 
         if artistStack.isEmpty {
             savedArtistOrigin = ArtistOriginSnapshot(
@@ -2724,13 +3072,23 @@ open class LibraryWindowController: NSWindowController {
             )
         }
 
-        let placeholderArtist = MusicArtist(id: artistID, name: initialName ?? "艺人", artworkURL: artworkURL, providerID: "apple_music", providerArtistID: artistID)
+        let placeholderArtist = MusicArtist(id: artistID, name: initialName ?? "艺人", artworkURL: artworkURL, providerID: currentBrowsingProviderID.rawValue, providerArtistID: artistID)
         let placeholder = MusicArtistDetail(artist: placeholderArtist)
         artistStack.append(placeholder)
         activeArtistSectionIndex = 0
 
-        topBar.setArtistMode(true, artistName: placeholderArtist.name)
-        artistSidebarHeader.configure(artworkURL: artworkURL, isFavorited: false)
+        let isQQMusic = (currentBrowsingProviderID == .qqMusic)
+        let artistAccent: NSColor? = isQQMusic ? NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0) : nil
+        topBar.setArtistMode(true, artistName: placeholderArtist.name, accentColor: artistAccent)
+        artistSidebarHeader.configure(
+            artworkURL: artworkURL,
+            isFavorited: false,
+            showInfoButton: true,
+            showFavoriteButton: !isQQMusic,
+            showMoreButton: !isQQMusic,
+            isCircularAvatar: isQQMusic,
+            statsText: nil
+        )
         sidebar.setTopHeaderView(nil)
         sidebar.setCategories([], selectedIndex: 0)
         contentView.setColumnCountOverride(nil)
@@ -2767,8 +3125,19 @@ open class LibraryWindowController: NSWindowController {
 
     private func renderCurrentArtistDetail() {
         guard let detail = artistStack.last else { return }
-        topBar.setArtistMode(true, artistName: detail.artist.name)
-        artistSidebarHeader.configure(artworkURL: detail.artist.artworkURL, isFavorited: detail.isFavorited)
+        let isQQMusic = (detail.artist.providerID == ProviderID.qqMusic.rawValue) || (currentBrowsingProviderID == .qqMusic)
+        let artistAccent: NSColor? = isQQMusic ? NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0) : nil
+        topBar.setArtistMode(true, artistName: detail.artist.name, accentColor: artistAccent)
+        let statsLine = isQQMusic ? detail.genreNames.joined(separator: " · ") : nil
+        artistSidebarHeader.configure(
+            artworkURL: detail.artist.artworkURL,
+            isFavorited: detail.isFavorited,
+            showInfoButton: true,
+            showFavoriteButton: !isQQMusic,
+            showMoreButton: !isQQMusic,
+            isCircularAvatar: isQQMusic,
+            statsText: statsLine
+        )
         sidebar.setTopHeaderView(nil)
 
         let cats = detail.views.map { SidebarCategory(id: $0.id, title: $0.title) }
@@ -2805,7 +3174,16 @@ open class LibraryWindowController: NSWindowController {
         if let origin = savedArtistOrigin {
             savedArtistOrigin = nil
             if origin.isSearchMode {
-                if origin.isSearchResultsActive && searchTopResult != nil {
+                if origin.isSearchResultsActive && currentBrowsingProviderID == .qqMusic && !searchSections.isEmpty {
+                    let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                    let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
+                    sidebar.setCategories(cats, selectedIndex: idx)
+                    contentView.setColumnCountOverride(origin.columnCountOverride)
+                    layoutViews()
+                    contentView.setTitle(origin.title)
+                    contentView.displayItems(origin.items, animated: false)
+                    contentView.restoreScrollOrigin(origin.scrollOrigin)
+                } else if origin.isSearchResultsActive && searchTopResult != nil {
                     contentView.setColumnCountOverride(origin.columnCountOverride)
                     layoutViews()
                     contentView.setTitle(origin.title)
@@ -2832,6 +3210,7 @@ open class LibraryWindowController: NSWindowController {
                 activeCategoryIndex = origin.categoryIndex
                 topBar.selectTab(index: origin.tabIndex)
                 sidebar.setCategories(categoriesForTab(origin.tabIndex), selectedIndex: origin.categoryIndex)
+                syncSidebarFilterButtons(forTab: origin.tabIndex)
                 contentView.setColumnCountOverride(origin.columnCountOverride)
                 layoutViews()
                 contentView.setTitle(origin.title)
@@ -2842,7 +3221,13 @@ open class LibraryWindowController: NSWindowController {
         }
 
         if topBar.isSearchMode {
-            if isSearchResultsActive && searchTopResult != nil {
+            if isSearchResultsActive && currentBrowsingProviderID == .qqMusic && !searchSections.isEmpty {
+                let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
+                let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
+                sidebar.setCategories(cats, selectedIndex: idx)
+                layoutViews()
+                selectSearchSection(at: idx)
+            } else if isSearchResultsActive && searchTopResult != nil {
                 layoutViews()
                 selectSearchSection(at: 0)
             } else if isSearchResultsActive && !searchSections.isEmpty {
@@ -2884,8 +3269,9 @@ open class LibraryWindowController: NSWindowController {
             sourceID: detail.artist.id,
             sourceTitle: detail.artist.name,
             isLibrary: isArtistLib,
+            providerID: detail.artist.providerID,
             artworkURL: detail.artist.artworkURL,
-            navigationTarget: .resource(kind: .artist, id: detail.artist.id, isLibrary: isArtistLib, providerID: "apple_music")
+            navigationTarget: .resource(kind: .artist, id: detail.artist.id, isLibrary: isArtistLib, providerID: detail.artist.providerID)
         )
         handleTracksQueueAction(tracks, origin: origin, intent: intent)
     }
@@ -2895,26 +3281,31 @@ open class LibraryWindowController: NSWindowController {
         let popover = NSPopover()
         popover.behavior = .transient
         let vc = NSViewController()
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 170))
+        let boxW: CGFloat = 310
+        let boxH: CGFloat = 250
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: boxW, height: boxH))
         let nameLbl = NSTextField(labelWithString: detail.artist.name)
-        nameLbl.font = NSFont.systemFont(ofSize: 14, weight: .bold)
-        nameLbl.frame = NSRect(x: 14, y: 136, width: 232, height: 20)
+        nameLbl.font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
+        nameLbl.frame = NSRect(x: 14, y: boxH - 34, width: boxW - 28, height: 20)
         box.addSubview(nameLbl)
 
-        let genreText = detail.genreNames.isEmpty ? "Apple Music 艺人" : detail.genreNames.joined(separator: " · ")
+        let genreText = detail.genreNames.isEmpty ? "\(currentBrowsingProviderID.displayName) 艺人" : detail.genreNames.joined(separator: " · ")
         let genreLbl = NSTextField(labelWithString: genreText)
         genreLbl.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
         genreLbl.textColor = .secondaryLabelColor
-        genreLbl.frame = NSRect(x: 14, y: 114, width: 232, height: 16)
+        genreLbl.frame = NSRect(x: 14, y: boxH - 56, width: boxW - 28, height: 16)
         box.addSubview(genreLbl)
 
-        let scroll = NSScrollView(frame: NSRect(x: 14, y: 12, width: 232, height: 96))
+        let scrollH = boxH - 76
+        let scroll = NSScrollView(frame: NSRect(x: 14, y: 12, width: boxW - 28, height: scrollH))
         scroll.drawsBackground = false
-        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 232, height: 96))
+        scroll.hasVerticalScroller = true
+        let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: boxW - 28, height: scrollH))
         tv.isEditable = false
         tv.drawsBackground = false
         tv.font = NSFont.systemFont(ofSize: 12)
-        tv.string = detail.editorialNotes ?? "暂无艺人简介。"
+        tv.textColor = .labelColor
+        tv.string = detail.editorialNotes ?? "暂无歌手简介。"
         scroll.documentView = tv
         box.addSubview(scroll)
 
@@ -3115,8 +3506,9 @@ open class LibraryWindowController: NSWindowController {
                 sourceID: detail.artist.id,
                 sourceTitle: detail.artist.name,
                 isLibrary: isLib,
+                providerID: detail.artist.providerID,
                 artworkURL: detail.artist.artworkURL,
-                navigationTarget: .resource(kind: .artist, id: detail.artist.id, isLibrary: isLib, providerID: "apple_music")
+                navigationTarget: .resource(kind: .artist, id: detail.artist.id, isLibrary: isLib, providerID: detail.artist.providerID)
             )
         }
         if topBar.isSearchMode {
@@ -3309,7 +3701,7 @@ open class LibraryWindowController: NSWindowController {
                 id: item.id,
                 title: item.title,
                 artistName: item.subtitle,
-                albumTitle: "Apple Music",
+                albumTitle: currentBrowsingProviderID.displayName,
                 durationMs: 0,
                 artworkURL: item.artworkURL,
                 providerID: item.providerID ?? currentBrowsingProviderID.rawValue,
@@ -4051,7 +4443,8 @@ open class LibraryWindowController: NSWindowController {
                 sourceID: id,
                 sourceTitle: title,
                 isLibrary: isLibrary,
-                navigationTarget: .resource(kind: .album, id: id, isLibrary: isLibrary, providerID: "apple_music")
+                providerID: currentBrowsingProviderID.rawValue,
+                navigationTarget: .resource(kind: .album, id: id, isLibrary: isLibrary, providerID: currentBrowsingProviderID.rawValue)
             )
             navigateToOriginPurely(origin, targetTrack: nil)
 
@@ -4061,7 +4454,8 @@ open class LibraryWindowController: NSWindowController {
                 sourceID: id,
                 sourceTitle: title,
                 isLibrary: isLibrary,
-                navigationTarget: .resource(kind: .playlist, id: id, isLibrary: isLibrary, providerID: "apple_music")
+                providerID: currentBrowsingProviderID.rawValue,
+                navigationTarget: .resource(kind: .playlist, id: id, isLibrary: isLibrary, providerID: currentBrowsingProviderID.rawValue)
             )
             navigateToOriginPurely(origin, targetTrack: nil)
 
@@ -4081,7 +4475,8 @@ open class LibraryWindowController: NSWindowController {
                 sourceID: id,
                 sourceTitle: title,
                 isLibrary: isLibrary,
-                navigationTarget: .resource(kind: .album, id: id, isLibrary: isLibrary, providerID: "apple_music")
+                providerID: currentBrowsingProviderID.rawValue,
+                navigationTarget: .resource(kind: .album, id: id, isLibrary: isLibrary, providerID: currentBrowsingProviderID.rawValue)
             )
             navigateToOriginPurely(origin, targetTrack: nil)
 

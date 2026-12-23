@@ -7,11 +7,317 @@ public struct SidebarCategory: Identifiable, Sendable {
     public let id: String
     public let title: String
     public let iconName: String?
+    public let groupID: String?
+    public let groupTitle: String?
 
-    public init(id: String, title: String, iconName: String? = nil) {
+    public init(
+        id: String,
+        title: String,
+        iconName: String? = nil,
+        groupID: String? = nil,
+        groupTitle: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.iconName = iconName
+        self.groupID = groupID
+        self.groupTitle = groupTitle
+    }
+}
+
+// MARK: - SidebarFilterButtonItem
+
+public struct SidebarFilterButtonItem: Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let selectedValue: String
+    public let isActive: Bool
+
+    public init(id: String, title: String, selectedValue: String, isActive: Bool) {
+        self.id = id
+        self.title = title
+        self.selectedValue = selectedValue
+        self.isActive = isActive
+    }
+}
+
+// MARK: - SidebarHairlineDividerView
+
+@MainActor
+final class SidebarHairlineDividerView: NSView {
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let y = floor(bounds.midY) + 0.5
+        let lineRect = NSRect(x: 8, y: y, width: max(0, bounds.width - 16), height: 0.75)
+        NSColor(white: 1.0, alpha: 0.12).setFill()
+        lineRect.fill()
+    }
+}
+
+// MARK: - SidebarFilterExpandButtonView
+
+@MainActor
+final class SidebarFilterExpandButtonView: NSView {
+    override var isFlipped: Bool { true }
+
+    let item: SidebarFilterButtonItem
+    var onClick: (() -> Void)?
+
+    var isExpanded: Bool = false {
+        didSet {
+            guard oldValue != isExpanded else { return }
+            needsDisplay = true
+        }
+    }
+
+    private var trackingArea: NSTrackingArea?
+    private var isHovered: Bool = false {
+        didSet {
+            guard oldValue != isHovered else { return }
+            needsDisplay = true
+        }
+    }
+
+    init(item: SidebarFilterButtonItem) {
+        self.item = item
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let bgRect = bounds.insetBy(dx: 1.5, dy: 1.5)
+        let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6)
+        if isExpanded {
+            NSColor(white: 1.0, alpha: 0.16).setFill()
+            bgPath.fill()
+            NSColor(white: 1.0, alpha: 0.22).setStroke()
+            bgPath.lineWidth = 0.75
+            bgPath.stroke()
+        } else if isHovered {
+            NSColor(white: 1.0, alpha: 0.09).setFill()
+            bgPath.fill()
+        } else if item.isActive {
+            NSColor(white: 1.0, alpha: 0.10).setFill()
+            bgPath.fill()
+        } else {
+            NSColor(white: 1.0, alpha: 0.035).setFill()
+            bgPath.fill()
+        }
+
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let titleFont = NSFont.systemFont(ofSize: round(10.75 * s * 2.0) / 2.0, weight: .medium)
+        let valueFont = NSFont.systemFont(ofSize: round(10.0 * s * 2.0) / 2.0, weight: item.isActive ? .semibold : .regular)
+
+        // Chevron on far right
+        let cfg = NSImage.SymbolConfiguration(pointSize: round(8.0 * s * 2.0) / 2.0, weight: .semibold)
+        var chevronW: CGFloat = 10
+        if let sym = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+            chevronW = sym.size.width
+            let tinted = NSImage(size: sym.size)
+            tinted.lockFocus()
+            sym.draw(in: NSRect(origin: .zero, size: sym.size))
+            NSColor(white: (isExpanded || isHovered) ? 0.90 : 0.52, alpha: 1.0).setFill()
+            NSRect(origin: .zero, size: sym.size).fill(using: .sourceAtop)
+            tinted.unlockFocus()
+            let iconRect = NSRect(
+                x: bounds.width - sym.size.width - 7,
+                y: (bounds.height - sym.size.height) * 0.5,
+                width: sym.size.width,
+                height: sym.size.height
+            )
+            tinted.draw(in: iconRect)
+        }
+
+        // Title on left
+        let titleH = ceil(titleFont.ascender - titleFont.descender + 2)
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: titleFont,
+            .foregroundColor: (isExpanded || isHovered || item.isActive) ? NSColor(white: 0.94, alpha: 1.0) : NSColor(white: 0.72, alpha: 1.0)
+        ]
+        let titleX: CGFloat = 9
+        let measuredTitleW = ceil((item.title as NSString).size(withAttributes: titleAttrs).width)
+        let titleRect = NSRect(x: titleX, y: (bounds.height - titleH) * 0.5, width: min(measuredTitleW + 2, bounds.width * 0.52), height: titleH)
+        (item.title as NSString).draw(in: titleRect, withAttributes: titleAttrs)
+
+        // Selected value right-aligned before chevron
+        let valueH = ceil(valueFont.ascender - valueFont.descender + 2)
+        let valueParagraph = NSMutableParagraphStyle()
+        valueParagraph.alignment = .right
+        valueParagraph.lineBreakMode = .byTruncatingTail
+        let valueAttrs: [NSAttributedString.Key: Any] = [
+            .font: valueFont,
+            .foregroundColor: item.isActive ? NSColor.white : NSColor(white: 0.55, alpha: 1.0),
+            .paragraphStyle: valueParagraph
+        ]
+        let valueX = titleRect.maxX + 4
+        let valueMaxX = bounds.width - chevronW - 11
+        if valueMaxX > valueX + 6 {
+            let valueRect = NSRect(x: valueX, y: (bounds.height - valueH) * 0.5, width: valueMaxX - valueX, height: valueH)
+            (item.selectedValue as NSString).draw(in: valueRect, withAttributes: valueAttrs)
+        }
+    }
+}
+
+// MARK: - SidebarGroupHeaderView
+
+@MainActor
+final class SidebarGroupHeaderView: NSView {
+    override var isFlipped: Bool { true }
+
+    let groupID: String
+    let title: String
+    var onToggle: (() -> Void)?
+
+    var isCollapsed: Bool = false {
+        didSet {
+            guard oldValue != isCollapsed else { return }
+            needsDisplay = true
+        }
+    }
+
+    var containsSelectedItem: Bool = false {
+        didSet {
+            guard oldValue != containsSelectedItem else { return }
+            needsDisplay = true
+        }
+    }
+
+    private var trackingArea: NSTrackingArea?
+    private var isHovered: Bool = false {
+        didSet {
+            guard oldValue != isHovered else { return }
+            needsDisplay = true
+        }
+    }
+
+    init(groupID: String, title: String, isCollapsed: Bool) {
+        self.groupID = groupID
+        self.title = title
+        self.isCollapsed = isCollapsed
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private var currentFont: NSFont {
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let fontSize = round(11.0 * s * 2.0) / 2.0
+        return NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInActiveApp],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onToggle?()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if isHovered {
+            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6)
+            NSColor(white: 1.0, alpha: 0.07).setFill()
+            bgPath.fill()
+        } else if isCollapsed && containsSelectedItem {
+            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6)
+            NSColor(white: 1.0, alpha: 0.10).setFill()
+            bgPath.fill()
+        }
+
+        let font = currentFont
+        let textH = ceil(font.ascender - font.descender + 2)
+        let chevronW: CGFloat = 14
+        let textX: CGFloat = 9
+        let textW = max(10, bounds.width - textX - chevronW - 8)
+        let textRect = NSRect(x: textX, y: (bounds.height - textH) * 0.5, width: textW, height: textH)
+
+        let textColor: NSColor
+        if isHovered || (isCollapsed && containsSelectedItem) {
+            textColor = NSColor(white: 0.96, alpha: 1.0)
+        } else {
+            textColor = NSColor(white: 0.80, alpha: 1.0)
+        }
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .left
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: textColor,
+            .paragraphStyle: paragraph
+        ]
+        (title as NSString).draw(in: textRect, withAttributes: attrs)
+
+        // Draw crisp chevron on the right
+        let symbolName = isCollapsed ? "chevron.right" : "chevron.down"
+        let s = GlassInteractionCoordinator.shared.uiScale
+        let cfg = NSImage.SymbolConfiguration(pointSize: round(8.5 * s * 2.0) / 2.0, weight: .semibold)
+        if let sym = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+            let tinted = NSImage(size: sym.size)
+            tinted.lockFocus()
+            sym.draw(in: NSRect(origin: .zero, size: sym.size))
+            NSColor(white: isHovered ? 0.90 : 0.62, alpha: 1.0).setFill()
+            NSRect(origin: .zero, size: sym.size).fill(using: .sourceAtop)
+            tinted.unlockFocus()
+
+            let iconRect = NSRect(
+                x: bounds.width - sym.size.width - 8,
+                y: (bounds.height - sym.size.height) * 0.5,
+                width: sym.size.width,
+                height: sym.size.height
+            )
+            tinted.draw(in: iconRect)
+        }
     }
 }
 
@@ -22,6 +328,8 @@ final class SidebarCategoryItemView: NSView {
     override var isFlipped: Bool { true }
 
     let title: String
+    let isIndented: Bool
+    let groupID: String?
     var onClick: (() -> Void)?
 
     var isSelected: Bool = false {
@@ -47,8 +355,10 @@ final class SidebarCategoryItemView: NSView {
     private var marqueeDwellTask: Task<Void, Never>?
     private var marqueeDriverID: UUID?
 
-    init(title: String) {
+    init(title: String, isIndented: Bool = false, groupID: String? = nil) {
         self.title = title
+        self.isIndented = isIndented
+        self.groupID = groupID
         super.init(frame: .zero)
         wantsLayer = true
     }
@@ -63,7 +373,8 @@ final class SidebarCategoryItemView: NSView {
 
     private var currentFont: NSFont {
         let s = GlassInteractionCoordinator.shared.uiScale
-        let fontSize = round(11.25 * s * 2.0) / 2.0
+        let base: CGFloat = isIndented ? 10.75 : 11.25
+        let fontSize = round(base * s * 2.0) / 2.0
         return NSFont.systemFont(ofSize: fontSize, weight: isSelected ? .semibold : .regular)
     }
 
@@ -73,12 +384,16 @@ final class SidebarCategoryItemView: NSView {
         } else if isHovered {
             return NSColor(white: 0.92, alpha: 1.0)
         } else {
-            return NSColor(white: 0.65, alpha: 1.0)
+            return NSColor(white: isIndented ? 0.68 : 0.65, alpha: 1.0)
         }
     }
 
+    private var textLeadingInset: CGFloat {
+        isIndented ? 18 : 11
+    }
+
     private var availableTextWidth: CGFloat {
-        max(10, bounds.width - 19)
+        max(10, bounds.width - textLeadingInset - 8)
     }
 
     private func fullTextWidth() -> CGFloat {
@@ -217,18 +532,20 @@ final class SidebarCategoryItemView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        let insetX: CGFloat = isIndented ? 4.0 : 1.5
         if isSelected {
-            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6)
+            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: insetX, dy: 1.5), xRadius: 6, yRadius: 6)
             NSColor(white: 1.0, alpha: 0.14).setFill()
             bgPath.fill()
 
-            // Left silver accent indicator (3.5px wide)
-            let barRect = NSRect(x: 2, y: 4, width: 3.5, height: bounds.height - 8)
-            let barPath = NSBezierPath(roundedRect: barRect, xRadius: 1.75, yRadius: 1.75)
+            // Left silver accent indicator
+            let barX: CGFloat = isIndented ? 6.5 : 2.0
+            let barRect = NSRect(x: barX, y: 4, width: 3.0, height: bounds.height - 8)
+            let barPath = NSBezierPath(roundedRect: barRect, xRadius: 1.5, yRadius: 1.5)
             NSColor(calibratedRed: 0.85, green: 0.85, blue: 0.85, alpha: 0.95).setFill()
             barPath.fill()
         } else if isHovered {
-            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6)
+            let bgPath = NSBezierPath(roundedRect: bounds.insetBy(dx: insetX, dy: 1.5), xRadius: 6, yRadius: 6)
             NSColor(white: 1.0, alpha: 0.07).setFill()
             bgPath.fill()
         }
@@ -236,7 +553,7 @@ final class SidebarCategoryItemView: NSView {
         let font = currentFont
         let textH = ceil(font.ascender - font.descender + 2)
         let textRect = NSRect(
-            x: 11,
+            x: textLeadingInset,
             y: (bounds.height - textH) * 0.5,
             width: availableTextWidth,
             height: textH
@@ -269,20 +586,30 @@ final class SidebarCategoryItemView: NSView {
 
 // MARK: - LibrarySidebarView
 
-/// Left category bar (专区栏) rendered in Liquid Glass with dynamic text-only category items.
+/// Left category bar (专区栏) rendered in Liquid Glass with dynamic text-only category items
+/// and optional collapsible parent groups.
 @MainActor
 open class LibrarySidebarView: NSVisualEffectView {
 
     open override var isFlipped: Bool { true }
 
     public var onCategorySelected: ((Int) -> Void)?
+    public var onFilterButtonClicked: ((Int, NSView) -> Void)?
 
     private let scrollView = NSScrollView()
     private let stackView = NSStackView()
     private var categoryViews: [SidebarCategoryItemView] = []
-    private var rowHeightConstraints: [NSLayoutConstraint] = []
+    private var groupHeaderViews: [String: SidebarGroupHeaderView] = [:]
+    private var groupChildViews: [String: [SidebarCategoryItemView]] = [:]
+    private var collapsedGroupIDs: Set<String> = []
+    private var rowHeightConstraints: [(constraint: NSLayoutConstraint, isIndented: Bool)] = []
     public private(set) var selectedIndex: Int = 0
     public private(set) var categories: [SidebarCategory] = []
+    private var filterButtonItems: [SidebarFilterButtonItem] = []
+    private var expandedFilterIndex: Int?
+    private var filterDividerView: SidebarHairlineDividerView?
+    private var filterButtonViews: [SidebarFilterExpandButtonView] = []
+    private var filterRowHeightConstraints: [NSLayoutConstraint] = []
     private var topHeaderView: NSView?
     private var topHeaderHeight: CGFloat = 0
 
@@ -349,19 +676,33 @@ open class LibrarySidebarView: NSVisualEffectView {
     }
 
     @objc private func handleScaleChanged() {
-        let rowHeight = Self.scaledRowHeight
-        for constraint in rowHeightConstraints {
-            constraint.constant = rowHeight
+        let regularH = Self.scaledRowHeight
+        let indentedH = Self.scaledIndentedRowHeight
+        for entry in rowHeightConstraints {
+            entry.constraint.constant = entry.isIndented ? indentedH : regularH
         }
         for itemView in categoryViews {
             itemView.needsDisplay = true
             itemView.restartMarqueeAfterLayoutIfSelected()
+        }
+        for headerView in groupHeaderViews.values {
+            headerView.needsDisplay = true
+        }
+        for hc in filterRowHeightConstraints {
+            hc.constant = regularH
+        }
+        for btn in filterButtonViews {
+            btn.needsDisplay = true
         }
         needsLayout = true
     }
 
     private static var scaledRowHeight: CGFloat {
         round(32.5 * GlassInteractionCoordinator.shared.uiScale)
+    }
+
+    private static var scaledIndentedRowHeight: CGFloat {
+        round(29.0 * GlassInteractionCoordinator.shared.uiScale)
     }
 
     @objc private func handleAccessibilityChanged() {
@@ -397,25 +738,141 @@ open class LibrarySidebarView: NSVisualEffectView {
     public func setCategories(_ categories: [SidebarCategory], selectedIndex: Int = 0) {
         self.categories = categories
         self.selectedIndex = selectedIndex
+
+        // Prune collapsed state for groups that no longer exist
+        let activeGroupIDs = Set(categories.compactMap(\.groupID))
+        collapsedGroupIDs = collapsedGroupIDs.intersection(activeGroupIDs)
+
         stackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
         categoryViews.removeAll()
+        groupHeaderViews.removeAll()
+        groupChildViews.removeAll()
         rowHeightConstraints.removeAll()
 
-        let rowHeight = Self.scaledRowHeight
+        let regularHeight = Self.scaledRowHeight
+        let indentedHeight = Self.scaledIndentedRowHeight
+        var emittedGroupIDs: Set<String> = []
+
         for (idx, cat) in categories.enumerated() {
-            let itemView = SidebarCategoryItemView(title: cat.title)
-            itemView.onClick = { [weak self] in
-                self?.categoryClicked(index: idx)
+            if let gid = cat.groupID, !gid.isEmpty {
+                if !emittedGroupIDs.contains(gid) {
+                    emittedGroupIDs.insert(gid)
+                    let isCollapsed = collapsedGroupIDs.contains(gid)
+                    let headerView = SidebarGroupHeaderView(
+                        groupID: gid,
+                        title: cat.groupTitle ?? gid,
+                        isCollapsed: isCollapsed
+                    )
+                    headerView.onToggle = { [weak self] in
+                        self?.toggleGroup(gid)
+                    }
+                    headerView.translatesAutoresizingMaskIntoConstraints = false
+                    let hc = headerView.heightAnchor.constraint(equalToConstant: regularHeight)
+                    hc.isActive = true
+                    rowHeightConstraints.append((hc, false))
+                    stackView.addArrangedSubview(headerView)
+                    groupHeaderViews[gid] = headerView
+                }
+
+                let itemView = SidebarCategoryItemView(title: cat.title, isIndented: true, groupID: gid)
+                itemView.isHidden = collapsedGroupIDs.contains(gid)
+                itemView.onClick = { [weak self] in
+                    self?.categoryClicked(index: idx)
+                }
+                itemView.translatesAutoresizingMaskIntoConstraints = false
+                let hc = itemView.heightAnchor.constraint(equalToConstant: indentedHeight)
+                hc.isActive = true
+                rowHeightConstraints.append((hc, true))
+                stackView.addArrangedSubview(itemView)
+                categoryViews.append(itemView)
+                groupChildViews[gid, default: []].append(itemView)
+            } else {
+                let itemView = SidebarCategoryItemView(title: cat.title, isIndented: false, groupID: nil)
+                itemView.onClick = { [weak self] in
+                    self?.categoryClicked(index: idx)
+                }
+                itemView.translatesAutoresizingMaskIntoConstraints = false
+                let hc = itemView.heightAnchor.constraint(equalToConstant: regularHeight)
+                hc.isActive = true
+                rowHeightConstraints.append((hc, false))
+                stackView.addArrangedSubview(itemView)
+                categoryViews.append(itemView)
             }
-            itemView.translatesAutoresizingMaskIntoConstraints = false
-            let heightConstraint = itemView.heightAnchor.constraint(equalToConstant: rowHeight)
-            heightConstraint.isActive = true
-            rowHeightConstraints.append(heightConstraint)
-            stackView.addArrangedSubview(itemView)
-            categoryViews.append(itemView)
         }
 
         updateSelection(index: selectedIndex)
+        rebuildFilterButtonsInStack()
+    }
+
+    public func setFilterButtons(_ items: [SidebarFilterButtonItem], expandedIndex: Int? = nil) {
+        self.filterButtonItems = items
+        self.expandedFilterIndex = expandedIndex
+        rebuildFilterButtonsInStack()
+    }
+
+    public func setExpandedFilterIndex(_ index: Int?) {
+        self.expandedFilterIndex = index
+        for (i, btn) in filterButtonViews.enumerated() {
+            btn.isExpanded = (i == index)
+        }
+    }
+
+    public func filterButtonView(at index: Int) -> NSView? {
+        guard filterButtonViews.indices.contains(index) else { return nil }
+        return filterButtonViews[index]
+    }
+
+    private func rebuildFilterButtonsInStack() {
+        filterDividerView?.removeFromSuperview()
+        filterDividerView = nil
+        filterButtonViews.forEach { $0.removeFromSuperview() }
+        filterButtonViews.removeAll()
+        filterRowHeightConstraints.removeAll()
+
+        guard !filterButtonItems.isEmpty else { return }
+
+        let divider = SidebarHairlineDividerView()
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        divider.heightAnchor.constraint(equalToConstant: 9).isActive = true
+        stackView.addArrangedSubview(divider)
+        filterDividerView = divider
+
+        let rowH = Self.scaledRowHeight
+        for (idx, item) in filterButtonItems.enumerated() {
+            let btn = SidebarFilterExpandButtonView(item: item)
+            btn.isExpanded = (idx == expandedFilterIndex)
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            let hc = btn.heightAnchor.constraint(equalToConstant: rowH)
+            hc.isActive = true
+            filterRowHeightConstraints.append(hc)
+            btn.onClick = { [weak self, weak btn] in
+                guard let self, let btn else { return }
+                self.onFilterButtonClicked?(idx, btn)
+            }
+            stackView.addArrangedSubview(btn)
+            filterButtonViews.append(btn)
+        }
+    }
+
+    private func toggleGroup(_ groupID: String) {
+        let willCollapse = !collapsedGroupIDs.contains(groupID)
+        if willCollapse {
+            collapsedGroupIDs.insert(groupID)
+        } else {
+            collapsedGroupIDs.remove(groupID)
+        }
+        groupHeaderViews[groupID]?.isCollapsed = willCollapse
+        let children = groupChildViews[groupID] ?? []
+        if MotionCoordinator.shared.isReduceMotionEnabled {
+            children.forEach { $0.isHidden = willCollapse }
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.allowsImplicitAnimation = true
+                children.forEach { $0.isHidden = willCollapse }
+                stackView.layoutSubtreeIfNeeded()
+            }
+        }
     }
 
     private func categoryClicked(index: Int) {
@@ -425,8 +882,16 @@ open class LibrarySidebarView: NSVisualEffectView {
 
     public func updateSelection(index: Int) {
         self.selectedIndex = index
+        var selectedGroupID: String?
         for (i, view) in categoryViews.enumerated() {
-            view.isSelected = (i == index)
+            let sel = (i == index)
+            view.isSelected = sel
+            if sel {
+                selectedGroupID = view.groupID
+            }
+        }
+        for (gid, headerView) in groupHeaderViews {
+            headerView.containsSelectedItem = (gid == selectedGroupID)
         }
     }
 }

@@ -314,6 +314,7 @@ public final class MultiPlatformAccountView: GlassPanel {
 
     public let appleMusicBodyView = AppleMusicAccountContentView()
     public let youtubeMusicBodyView = YouTubeMusicAccountContentView()
+    public let qqMusicBodyView = QQMusicAccountContentView()
     private let placeholderView = UnimplementedPlatformPlaceholderView()
 
     public override init(frame frameRect: NSRect) {
@@ -375,6 +376,8 @@ public final class MultiPlatformAccountView: GlassPanel {
         contentView.addSubview(appleMusicBodyView)
         youtubeMusicBodyView.isHidden = true
         contentView.addSubview(youtubeMusicBodyView)
+        qqMusicBodyView.isHidden = true
+        contentView.addSubview(qqMusicBodyView)
         placeholderView.isHidden = true
         contentView.addSubview(placeholderView)
 
@@ -418,10 +421,12 @@ public final class MultiPlatformAccountView: GlassPanel {
     private func updateActiveBodyVisibility() {
         let isAppleMusic = (selectedProviderID == .appleMusic)
         let isYouTubeMusic = (selectedProviderID == .youtubeMusic)
+        let isQQMusic = (selectedProviderID == .qqMusic)
         appleMusicBodyView.isHidden = !isAppleMusic
         youtubeMusicBodyView.isHidden = !isYouTubeMusic
-        placeholderView.isHidden = isAppleMusic || isYouTubeMusic
-        if !isAppleMusic && !isYouTubeMusic {
+        qqMusicBodyView.isHidden = !isQQMusic
+        placeholderView.isHidden = isAppleMusic || isYouTubeMusic || isQQMusic
+        if !isAppleMusic && !isYouTubeMusic && !isQQMusic {
             placeholderView.configure(for: selectedProviderID)
         }
     }
@@ -481,6 +486,7 @@ public final class MultiPlatformAccountView: GlassPanel {
         let bodyFrame = NSRect(x: 0, y: bodyY, width: cBounds.width, height: max(40, cBounds.height - bodyY))
         appleMusicBodyView.frame = bodyFrame
         youtubeMusicBodyView.frame = bodyFrame
+        qqMusicBodyView.frame = bodyFrame
         placeholderView.frame = bodyFrame
     }
 }

@@ -237,6 +237,7 @@ open class VisualizerModuleView: NSView {
         case .opticalVU: modeIcon = "gauge.with.needle"
         case .mercurySpectrum: modeIcon = "waveform"
         case .triBandDroplets: modeIcon = "drop.fill"
+        case .lomlRobot: modeIcon = "cpu"
         case .staticCover: modeIcon = "photo"
         }
         modeCycleButton.setSymbol(name: modeIcon, pointSize: 8.5 * s, weight: .semibold)

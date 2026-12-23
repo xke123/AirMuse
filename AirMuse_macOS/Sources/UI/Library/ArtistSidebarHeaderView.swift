@@ -27,15 +27,23 @@ public final class ArtistSidebarHeaderView: NSView {
     private let infoButton = NSButton()
     private let favoriteButton = NSButton()
     private let moreButton = NSButton()
+    private let statsLabel = NSTextField(labelWithString: "")
 
     private var imageTask: Task<Void, Never>?
     private var currentArtworkURL: URL?
     private var isFavorited: Bool = false
     private var coverAspectRatio: CGFloat = 1.0 // height / width
+    private var isCircularAvatar: Bool = false
+    private var statsText: String?
+    private var showInfoButton: Bool = true
+    private var showFavoriteButton: Bool = true
+    private var showMoreButton: Bool = true
 
     public static let defaultWidth: CGFloat = 126
     public static let buttonSize: CGFloat = 30
     public static let verticalGap: CGFloat = 8
+    private static let statsRowHeight: CGFloat = 16
+    private static let statsGap: CGFloat = 6
 
     public static let preferredHeight: CGFloat = 126 + verticalGap + buttonSize
 
@@ -44,12 +52,23 @@ public final class ArtistSidebarHeaderView: NSView {
         return preferredHeight(forWidth: w)
     }
 
+    private var hasAnyVisibleActionButton: Bool {
+        showInfoButton || showFavoriteButton || showMoreButton
+    }
+
+    private var hasStatsRow: Bool {
+        guard let t = statsText?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return !t.isEmpty
+    }
+
     /// Computes preferred header height for a given adaptive sidebar width.
     public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
         let w = width > 10 ? width : Self.defaultWidth
-        let coverH = round(w * min(max(coverAspectRatio, 0.65), 1.35))
+        let coverH = isCircularAvatar ? round(max(60, w - 8)) : round(w * min(max(coverAspectRatio, 0.65), 1.35))
+        let statsExtra = hasStatsRow ? (Self.statsGap + Self.statsRowHeight) : 0
+        guard hasAnyVisibleActionButton else { return coverH + statsExtra }
         let btnSize = Self.effectiveButtonSize(for: w)
-        return coverH + Self.verticalGap + btnSize
+        return coverH + statsExtra + Self.verticalGap + btnSize
     }
 
     private static func effectiveButtonSize(for width: CGFloat) -> CGFloat {
@@ -110,6 +129,14 @@ public final class ArtistSidebarHeaderView: NSView {
         configureActionButton(favoriteButton, in: favoriteGlass, symbolName: "star", tooltip: "收藏艺人", action: #selector(favoriteTapped))
         configureActionButton(moreButton, in: moreGlass, symbolName: "ellipsis", tooltip: "更多选项", action: #selector(moreTapped))
 
+        statsLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        statsLabel.textColor = NSColor(white: 0.78, alpha: 1.0)
+        statsLabel.alignment = .center
+        statsLabel.lineBreakMode = .byTruncatingTail
+        statsLabel.maximumNumberOfLines = 1
+        statsLabel.isHidden = true
+        addSubview(statsLabel)
+
         updateMaterialMode()
         NotificationCenter.default.addObserver(
             self,
@@ -142,8 +169,57 @@ public final class ArtistSidebarHeaderView: NSView {
         glass.contentView = btn
     }
 
-    public func configure(artworkURL: URL?, isFavorited: Bool) {
+    public func configure(
+        artworkURL: URL?,
+        isFavorited: Bool,
+        showInfoButton: Bool = true,
+        showFavoriteButton: Bool = true,
+        showMoreButton: Bool = true,
+        isCircularAvatar: Bool = false,
+        statsText: String? = nil
+    ) {
+        let layoutChanged = (self.showInfoButton != showInfoButton)
+            || (self.showFavoriteButton != showFavoriteButton)
+            || (self.showMoreButton != showMoreButton)
+            || (self.isCircularAvatar != isCircularAvatar)
+            || (self.statsText != statsText)
+        self.showInfoButton = showInfoButton
+        self.showFavoriteButton = showFavoriteButton
+        self.showMoreButton = showMoreButton
+        self.isCircularAvatar = isCircularAvatar
+        self.statsText = statsText
+        infoGlass.isHidden = !showInfoButton
+        favoriteGlass.isHidden = !showFavoriteButton
+        moreGlass.isHidden = !showMoreButton
+
+        if let stats = statsText?.trimmingCharacters(in: .whitespacesAndNewlines), !stats.isEmpty {
+            statsLabel.stringValue = stats
+            statsLabel.isHidden = false
+        } else {
+            statsLabel.stringValue = ""
+            statsLabel.isHidden = true
+        }
+
+        let isCompactInfoPill = showInfoButton && !showFavoriteButton && !showMoreButton
+        if isCompactInfoPill {
+            infoButton.image = nil
+            infoButton.title = "歌手简介"
+            infoButton.font = NSFont.systemFont(ofSize: 11.0, weight: .medium)
+            infoButton.contentTintColor = NSColor(white: 0.92, alpha: 1.0)
+            infoButton.toolTip = "查看歌手基本资料与简介"
+        } else {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13.0, weight: .semibold)
+            infoButton.title = ""
+            infoButton.image = NSImage(systemSymbolName: "exclamationmark", accessibilityDescription: "艺人基本信息")?.withSymbolConfiguration(cfg)
+            infoButton.contentTintColor = NSColor(white: 0.92, alpha: 1.0)
+            infoButton.toolTip = "艺人基本信息"
+        }
+
         setFavorited(isFavorited)
+        if layoutChanged {
+            needsLayout = true
+            onPreferredHeightChanged?()
+        }
         guard currentArtworkURL != artworkURL else { return }
         currentArtworkURL = artworkURL
         imageTask?.cancel()
@@ -191,29 +267,60 @@ public final class ArtistSidebarHeaderView: NSView {
         let h = bounds.height
         let btnSize = Self.effectiveButtonSize(for: w)
         let gap = Self.verticalGap
-        let coverH = max(40, h - btnSize - gap)
+        let hasButtons = hasAnyVisibleActionButton
+        let statsExtra = hasStatsRow ? (Self.statsGap + Self.statsRowHeight) : 0
+        let bottomArea = (hasButtons ? (btnSize + gap) : 0) + statsExtra
+        let availableCoverH = max(40, h - bottomArea)
 
         // Note: NSGlassEffectContainerView is non-flipped (y = 0 is bottom)!
-        // Cover goes on TOP (y = btnSize + gap), 3 circular glass buttons go on BOTTOM (y = 0).
         glassContainer.frame = bounds
-        let coverRect = NSRect(x: 0, y: btnSize + gap, width: w, height: coverH)
-        coverGlass.frame = coverRect
-        coverGlass.cornerRadius = 12
-
-        let btnSpacing = max(4.0, min(12.0, (w - btnSize * 3.0) / 4.0))
-        let totalW = btnSize * 3.0 + btnSpacing * 2.0
-        let startX = max(0.0, (w - totalW) * 0.5)
-        for glass in [infoGlass, favoriteGlass, moreGlass] {
-            glass.cornerRadius = btnSize * 0.5
+        let coverRect: NSRect
+        let coverRadius: CGFloat
+        if isCircularAvatar {
+            let side = min(max(40, w - 8), availableCoverH)
+            let cx = floor((w - side) * 0.5)
+            coverRect = NSRect(x: cx, y: h - side, width: side, height: side)
+            coverRadius = side * 0.5
+        } else {
+            coverRect = NSRect(x: 0, y: bottomArea, width: w, height: availableCoverH)
+            coverRadius = 12
         }
-        infoGlass.frame = NSRect(x: startX, y: 0, width: btnSize, height: btnSize)
-        favoriteGlass.frame = NSRect(x: startX + btnSize + btnSpacing, y: 0, width: btnSize, height: btnSize)
-        moreGlass.frame = NSRect(x: startX + (btnSize + btnSpacing) * 2.0, y: 0, width: btnSize, height: btnSize)
+        coverGlass.frame = coverRect
+        coverGlass.cornerRadius = coverRadius
+        avatarView.layer?.cornerRadius = coverRadius
+
+        if hasStatsRow {
+            let coverBottomInFlipped = isCircularAvatar ? coverRect.height : availableCoverH
+            statsLabel.frame = NSRect(x: 4, y: coverBottomInFlipped + Self.statsGap, width: max(10, w - 8), height: Self.statsRowHeight)
+        }
+
+        var visibleButtons: [NSGlassEffectView] = []
+        if showInfoButton { visibleButtons.append(infoGlass) }
+        if showFavoriteButton { visibleButtons.append(favoriteGlass) }
+        if showMoreButton { visibleButtons.append(moreGlass) }
+
+        let isCompactInfoPill = showInfoButton && !showFavoriteButton && !showMoreButton
+        if isCompactInfoPill {
+            let pillW = min(max(76, w - 16), 108)
+            let pillH = min(btnSize, 26)
+            infoGlass.cornerRadius = pillH * 0.5
+            infoGlass.frame = NSRect(x: floor((w - pillW) * 0.5), y: floor((btnSize - pillH) * 0.5), width: pillW, height: pillH)
+        } else if !visibleButtons.isEmpty {
+            let count = CGFloat(visibleButtons.count)
+            let btnSpacing = max(4.0, min(12.0, (w - btnSize * count) / (count + 1.0)))
+            let totalW = btnSize * count + btnSpacing * max(0, count - 1.0)
+            let startX = max(0.0, (w - totalW) * 0.5)
+            for (i, glass) in visibleButtons.enumerated() {
+                glass.cornerRadius = btnSize * 0.5
+                glass.frame = NSRect(x: startX + CGFloat(i) * (btnSize + btnSpacing), y: 0, width: btnSize, height: btnSize)
+            }
+        }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         // coverFallbackLayer lives in self (flipped), so y = 0 is top
-        coverFallbackLayer.frame = NSRect(x: 0, y: 0, width: w, height: coverH)
+        coverFallbackLayer.cornerRadius = coverRadius
+        coverFallbackLayer.frame = NSRect(x: coverRect.minX, y: 0, width: coverRect.width, height: coverRect.height)
         CATransaction.commit()
     }
 

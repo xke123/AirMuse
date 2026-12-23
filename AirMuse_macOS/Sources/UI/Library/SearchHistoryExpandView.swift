@@ -3,8 +3,9 @@ import DesignSystem
 
 // MARK: - SearchHistoryExpandView
 
-/// Liquid Glass expandable floating panel below the search bar showing up to 5 recent searches
-/// with single-item delete and clear-all actions.
+/// Liquid Glass expandable floating panel below the search bar showing:
+/// - Optional Hot Search chips (e.g. QQ Music's 5 real-time hot search items)
+/// - Up to 5 recent searches with single-item delete and clear-all actions.
 @MainActor
 public final class SearchHistoryExpandView: NSView {
 
@@ -17,12 +18,22 @@ public final class SearchHistoryExpandView: NSView {
     private let glassContainer = NSGlassEffectContainerView(frame: .zero)
     private let glassView = NSGlassEffectView(frame: .zero)
     private let fallbackLayer = CALayer()
+
+    private let hotHeaderLabel = NSTextField(labelWithString: "热门搜索")
+    private var hotChipButtons: [HotSearchChipView] = []
+    private let sectionDivider = NSView()
+
     private let headerLabel = NSTextField(labelWithString: "最近搜索")
     private let clearAllButton = NSButton()
     private let rowsStack = NSStackView()
 
     private let motionID = "SearchHistoryExpand-\(UUID().uuidString)"
+    private var hotSearches: [String] = []
     private var currentQueries: [String] = []
+
+    public var hasContent: Bool {
+        !hotSearches.isEmpty || !currentQueries.isEmpty
+    }
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -51,6 +62,16 @@ public final class SearchHistoryExpandView: NSView {
         glassView.cornerRadius = 14
         glassContainer.addSubview(glassView)
         addSubview(glassContainer)
+
+        hotHeaderLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        hotHeaderLabel.textColor = NSColor(white: 0.65, alpha: 1.0)
+        hotHeaderLabel.isHidden = true
+        addSubview(hotHeaderLabel)
+
+        sectionDivider.wantsLayer = true
+        sectionDivider.layer?.backgroundColor = NSColor(white: 1.0, alpha: 0.10).cgColor
+        sectionDivider.isHidden = true
+        addSubview(sectionDivider)
 
         headerLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
         headerLabel.textColor = NSColor(white: 0.65, alpha: 1.0)
@@ -100,6 +121,22 @@ public final class SearchHistoryExpandView: NSView {
         fallbackLayer.isHidden = useGlass
     }
 
+    public func updateHotSearches(_ queries: [String]) {
+        hotSearches = Array(queries.prefix(5))
+        for chip in hotChipButtons { chip.removeFromSuperview() }
+        hotChipButtons.removeAll()
+
+        for (idx, q) in hotSearches.enumerated() {
+            let chip = HotSearchChipView(rank: idx + 1, query: q)
+            chip.onSelect = { [weak self] query in
+                self?.onSelectQuery?(query)
+            }
+            addSubview(chip)
+            hotChipButtons.append(chip)
+        }
+        needsLayout = true
+    }
+
     public func updateQueries(_ queries: [String]) {
         currentQueries = Array(queries.prefix(5))
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -121,14 +158,34 @@ public final class SearchHistoryExpandView: NSView {
     }
 
     public var preferredHeight: CGFloat {
-        guard !currentQueries.isEmpty else { return 0 }
-        let headerH: CGFloat = 28
-        let rowsH = CGFloat(currentQueries.count) * 28 + CGFloat(max(0, currentQueries.count - 1)) * 2
-        return headerH + rowsH + 10
+        let refWidth = bounds.width > 60 ? bounds.width : 300
+        return preferredHeight(forWidth: refWidth)
+    }
+
+    public func preferredHeight(forWidth width: CGFloat) -> CGFloat {
+        guard hasContent else { return 0 }
+        var total: CGFloat = 0
+
+        if !hotChipButtons.isEmpty {
+            let chipsH = layoutHotChips(inWidth: width, applyFrames: false, startY: 28)
+            total += 28 + chipsH + 8
+        }
+
+        if !hotChipButtons.isEmpty && !currentQueries.isEmpty {
+            total += 7
+        }
+
+        if !currentQueries.isEmpty {
+            let headerH: CGFloat = 28
+            let rowsH = CGFloat(currentQueries.count) * 28 + CGFloat(max(0, currentQueries.count - 1)) * 2
+            total += headerH + rowsH + 10
+        }
+
+        return total
     }
 
     public func setExpanded(_ expanded: Bool, animated: Bool = true) {
-        let shouldShow = expanded && !currentQueries.isEmpty
+        let shouldShow = expanded && hasContent
         let key = TransitionKey(owner: motionID, channel: "expand")
         let ticket = MotionCoordinator.shared.beginTransition(for: key, category: .controlInteraction)
 
@@ -164,6 +221,34 @@ public final class SearchHistoryExpandView: NSView {
         )
     }
 
+    @discardableResult
+    private func layoutHotChips(inWidth width: CGFloat, applyFrames: Bool, startY: CGFloat) -> CGFloat {
+        guard !hotChipButtons.isEmpty else { return 0 }
+        let padX: CGFloat = 10
+        let maxW = max(80.0, width - padX * 2)
+        let chipH: CGFloat = 24
+        let gapX: CGFloat = 6
+        let gapY: CGFloat = 6
+
+        var curX = padX
+        var curY = startY
+        var rows = 1
+
+        for chip in hotChipButtons {
+            let chipW = min(maxW, chip.preferredWidth)
+            if curX > padX && (curX + chipW > padX + maxW) {
+                curX = padX
+                curY += chipH + gapY
+                rows += 1
+            }
+            if applyFrames {
+                chip.frame = NSRect(x: curX, y: curY, width: chipW, height: chipH)
+            }
+            curX += chipW + gapX
+        }
+        return CGFloat(rows) * chipH + CGFloat(max(0, rows - 1)) * gapY
+    }
+
     public override func layout() {
         super.layout()
         glassContainer.frame = bounds
@@ -174,13 +259,115 @@ public final class SearchHistoryExpandView: NSView {
         CATransaction.commit()
 
         let padX: CGFloat = 12
-        headerLabel.frame = NSRect(x: padX, y: 7, width: 120, height: 18)
-        clearAllButton.frame = NSRect(x: bounds.width - padX - 60, y: 6, width: 60, height: 20)
-        rowsStack.frame = NSRect(x: 6, y: 28, width: max(20, bounds.width - 12), height: max(0, bounds.height - 34))
+        var y: CGFloat = 0
+
+        let hasHot = !hotChipButtons.isEmpty
+        let hasHistory = !currentQueries.isEmpty
+
+        hotHeaderLabel.isHidden = !hasHot
+        if hasHot {
+            hotHeaderLabel.frame = NSRect(x: padX, y: y + 7, width: 120, height: 18)
+            let chipsH = layoutHotChips(inWidth: bounds.width, applyFrames: true, startY: y + 28)
+            y += 28 + chipsH + 8
+        }
+
+        sectionDivider.isHidden = !(hasHot && hasHistory)
+        if hasHot && hasHistory {
+            sectionDivider.frame = NSRect(x: padX, y: y + 2, width: max(20, bounds.width - padX * 2), height: 0.75)
+            y += 7
+        }
+
+        headerLabel.isHidden = !hasHistory
+        clearAllButton.isHidden = !hasHistory
+        rowsStack.isHidden = !hasHistory
+        if hasHistory {
+            headerLabel.frame = NSRect(x: padX, y: y + 7, width: 120, height: 18)
+            clearAllButton.frame = NSRect(x: bounds.width - padX - 60, y: y + 6, width: 60, height: 20)
+            let rowsH = CGFloat(currentQueries.count) * 28 + CGFloat(max(0, currentQueries.count - 1)) * 2
+            rowsStack.frame = NSRect(x: 6, y: y + 28, width: max(20, bounds.width - 12), height: rowsH)
+        }
     }
 
     @objc private func clearAllClicked() {
         onClearAll?()
+    }
+}
+
+// MARK: - HotSearchChipView
+
+@MainActor
+private final class HotSearchChipView: NSView {
+    override var isFlipped: Bool { true }
+
+    private let rank: Int
+    private let query: String
+    var onSelect: ((String) -> Void)?
+
+    private let titleLabel = NSTextField(labelWithString: "")
+    private var trackingArea: NSTrackingArea?
+    private var isHovered = false {
+        didSet { needsDisplay = true }
+    }
+
+    private static let qqGreen = NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0)
+
+    init(rank: Int, query: String) {
+        self.rank = rank
+        self.query = query
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 12
+
+        titleLabel.stringValue = query
+        titleLabel.font = NSFont.systemFont(ofSize: 11.5, weight: rank <= 3 ? .medium : .regular)
+        titleLabel.textColor = rank == 1 ? Self.qqGreen : NSColor(white: 0.92, alpha: 1.0)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        addSubview(titleLabel)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    var preferredWidth: CGFloat {
+        let textW = ceil(titleLabel.intrinsicContentSize.width)
+        return max(44.0, textW + 20.0)
+    }
+
+    override func layout() {
+        super.layout()
+        titleLabel.frame = NSRect(x: 10, y: floor((bounds.height - 15) * 0.5), width: max(10, bounds.width - 20), height: 15)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea { removeTrackingArea(existing) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        NSCursor.pointingHand.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        NSCursor.arrow.set()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let bgAlpha: CGFloat = isHovered ? 0.16 : 0.08
+        let bg = (rank == 1 ? Self.qqGreen.withAlphaComponent(isHovered ? 0.22 : 0.13) : NSColor(white: 1.0, alpha: bgAlpha))
+        bg.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: bounds.height * 0.5, yRadius: bounds.height * 0.5).fill()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(pt) else { return }
+        onSelect?(query)
     }
 }
 

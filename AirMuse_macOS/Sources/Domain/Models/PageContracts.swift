@@ -161,19 +161,28 @@ public struct BrowseSectionModel: Sendable, Identifiable {
     public let items: [MediaCardModel]
     public let nextCursor: PageCursor?
     public let action: BrowseSectionAction?
+    public let groupID: String?
+    public let groupTitle: String?
+    public let lazyRoute: BrowseRoute?
 
     public init(
         id: String,
         title: String,
         items: [MediaCardModel],
         nextCursor: PageCursor? = nil,
-        action: BrowseSectionAction? = nil
+        action: BrowseSectionAction? = nil,
+        groupID: String? = nil,
+        groupTitle: String? = nil,
+        lazyRoute: BrowseRoute? = nil
     ) {
         self.id = id
         self.title = title
         self.items = items
         self.nextCursor = nextCursor
         self.action = action
+        self.groupID = groupID
+        self.groupTitle = groupTitle
+        self.lazyRoute = lazyRoute
     }
 }
 
@@ -255,6 +264,7 @@ public struct BrowsePageModel: Sendable {
     public let chips: [BrowseChipModel]
     public let nextPageCursor: PageCursor?
     public let filterMenu: BrowseFilterMenuModel?
+    public let sidebarFilterMenus: [BrowseFilterMenuModel]
     public let topResult: SearchTopResultModel?
 
     public init(
@@ -264,6 +274,7 @@ public struct BrowsePageModel: Sendable {
         chips: [BrowseChipModel] = [],
         nextPageCursor: PageCursor? = nil,
         filterMenu: BrowseFilterMenuModel? = nil,
+        sidebarFilterMenus: [BrowseFilterMenuModel] = [],
         topResult: SearchTopResultModel? = nil
     ) {
         self.route = route
@@ -272,6 +283,7 @@ public struct BrowsePageModel: Sendable {
         self.chips = chips
         self.nextPageCursor = nextPageCursor
         self.filterMenu = filterMenu
+        self.sidebarFilterMenus = sidebarFilterMenus
         self.topResult = topResult
     }
 }

@@ -44,14 +44,18 @@ open class MultiPlatformAccountWindowController: NSWindowController {
     private let appleMusicWebLoginController: WebLoginController
     private let youtubeMusicSessionCoordinator: SessionCoordinator?
     private let youtubeMusicWebLoginController: YouTubeMusicWebLoginController?
+    private let qqMusicSessionCoordinator: SessionCoordinator?
+    private let qqMusicWebLoginController: QQMusicWebLoginController?
 
     private var appleSnapshotTask: Task<Void, Never>?
     private var youtubeSnapshotTask: Task<Void, Never>?
+    private var qqMusicSnapshotTask: Task<Void, Never>?
     private var registrySnapshotTask: Task<Void, Never>?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic]
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic]
     private var latestSnapshots: [ProviderID: SessionSnapshot] = [:]
     private var appleCurrentSnapshot: SessionSnapshot = .initial
     private var youtubeCurrentSnapshot: SessionSnapshot = .initial
+    private var qqMusicCurrentSnapshot: SessionSnapshot = .initial
     private var loginHandlers: [ProviderID: () -> Void] = [:]
 
     public init(
@@ -59,13 +63,17 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         appleMusicSessionCoordinator: SessionCoordinator,
         appleMusicWebLoginController: WebLoginController,
         youtubeMusicSessionCoordinator: SessionCoordinator? = nil,
-        youtubeMusicWebLoginController: YouTubeMusicWebLoginController? = nil
+        youtubeMusicWebLoginController: YouTubeMusicWebLoginController? = nil,
+        qqMusicSessionCoordinator: SessionCoordinator? = nil,
+        qqMusicWebLoginController: QQMusicWebLoginController? = nil
     ) {
         self.registry = registry
         self.appleMusicSessionCoordinator = appleMusicSessionCoordinator
         self.appleMusicWebLoginController = appleMusicWebLoginController
         self.youtubeMusicSessionCoordinator = youtubeMusicSessionCoordinator
         self.youtubeMusicWebLoginController = youtubeMusicWebLoginController
+        self.qqMusicSessionCoordinator = qqMusicSessionCoordinator
+        self.qqMusicWebLoginController = qqMusicWebLoginController
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
         let rect = NSRect(
@@ -87,12 +95,18 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 self?.handleStartYouTubeMusicLogin()
             }
         }
+        if qqMusicWebLoginController != nil {
+            loginHandlers[.qqMusic] = { [weak self] in
+                self?.handleStartQQMusicLogin()
+            }
+        }
 
         wireCallbacks()
         listenToSessionChanges()
         syncAllTabStates()
         refreshAppleMusicView()
         refreshYouTubeMusicView()
+        refreshQQMusicView()
     }
 
     public required init?(coder: NSCoder) {
@@ -102,6 +116,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
     deinit {
         appleSnapshotTask?.cancel()
         youtubeSnapshotTask?.cancel()
+        qqMusicSnapshotTask?.cancel()
         registrySnapshotTask?.cancel()
     }
 
@@ -219,6 +234,58 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             self.accountCenterView.youtubeMusicBodyView.setFallbackExpanded(true)
             self.accountCenterView.youtubeMusicBodyView.setFallbackFeedback(message, isError: true)
         }
+
+        // QQ Music callbacks
+        let qqBody = accountCenterView.qqMusicBodyView
+        qqBody.onLoginClicked = { [weak self] in
+            self?.handleStartQQMusicLogin()
+        }
+        qqBody.onSignOutClicked = { [weak self] in
+            guard let self, let coord = self.qqMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .userSignOut)
+                self.refreshQQMusicView()
+            }
+        }
+        qqBody.onSwitchAccountClicked = { [weak self] in
+            guard let self, let coord = self.qqMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .accountSwitch)
+                self.handleStartQQMusicLogin()
+            }
+        }
+        qqBody.onReverifyClicked = { [weak self] in
+            guard let self, let coord = self.qqMusicSessionCoordinator else { return }
+            Task {
+                await coord.restoreFromStorage()
+                self.refreshQQMusicView()
+            }
+        }
+        qqBody.onResetSessionClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                if let coord = self.qqMusicSessionCoordinator {
+                    await coord.invalidate(reason: .userSignOut)
+                }
+                await self.qqMusicWebLoginController?.clearAllWebData()
+                self.refreshQQMusicView()
+            }
+        }
+        qqBody.onCancelWebLogin = { [weak self] in
+            self?.qqMusicWebLoginController?.cancelLogin()
+            self?.accountCenterView.qqMusicBodyView.dismissWebLogin()
+        }
+        qqBody.onImportCookieClicked = { [weak self] rawCookie in
+            guard let self, let controller = self.qqMusicWebLoginController else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await controller.importCookieHeader(rawCookie)
+                    self?.accountCenterView.qqMusicBodyView.setFallbackFeedback("导入并验证成功", isError: false)
+                } catch {
+                    self?.accountCenterView.qqMusicBodyView.setFallbackFeedback("校验失败：请确认 Cookie 包含有效的 uin / qqmusic_key 且网络畅通", isError: true)
+                }
+            }
+        }
     }
 
     private func handleStartAppleMusicLogin() {
@@ -235,6 +302,15 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             guard let self else { return }
             let wv = await controller.startLogin()
             self.accountCenterView.youtubeMusicBodyView.presentWebLogin(with: wv)
+        }
+    }
+
+    private func handleStartQQMusicLogin() {
+        guard let controller = qqMusicWebLoginController else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let wv = await controller.startLogin()
+            self.accountCenterView.qqMusicBodyView.presentWebLogin(with: wv)
         }
     }
 
@@ -255,6 +331,10 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             if let ytmSnap = all[.youtubeMusic] {
                 self.youtubeCurrentSnapshot = ytmSnap
                 self.refreshYouTubeMusicView()
+            }
+            if let qqSnap = all[.qqMusic] {
+                self.qqMusicCurrentSnapshot = qqSnap
+                self.refreshQQMusicView()
             }
             self.syncAllTabStates()
         }
@@ -301,6 +381,28 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             }
         }
 
+        // QQ Music session stream
+        if let qqCoord = qqMusicSessionCoordinator {
+            qqMusicSnapshotTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let stream = await qqCoord.snapshots()
+                for await snap in stream {
+                    guard !Task.isCancelled else { break }
+                    self.qqMusicCurrentSnapshot = snap
+                    self.latestSnapshots[.qqMusic] = snap
+                    self.refreshQQMusicView()
+                    self.syncAllTabStates()
+
+                    if snap.sessionState == .authenticated && self.accountCenterView.qqMusicBodyView.isWebLoginPresented {
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(for: .seconds(1.0))
+                            self?.accountCenterView.qqMusicBodyView.dismissWebLogin()
+                        }
+                    }
+                }
+            }
+        }
+
         // Generic registry stream for any future implemented platforms
         registrySnapshotTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -314,6 +416,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 } else if pid == .youtubeMusic {
                     self.youtubeCurrentSnapshot = snap
                     self.refreshYouTubeMusicView()
+                } else if pid == .qqMusic {
+                    self.qqMusicCurrentSnapshot = snap
+                    self.refreshQQMusicView()
                 }
                 self.syncAllTabStates()
             }
@@ -364,6 +469,10 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         accountCenterView.youtubeMusicBodyView.updateState(snapshot: youtubeCurrentSnapshot)
     }
 
+    public func refreshQQMusicView() {
+        accountCenterView.qqMusicBodyView.updateState(snapshot: qqMusicCurrentSnapshot)
+    }
+
     // MARK: - Public Presentation API
 
     public func presentAccountCenter(selecting providerID: ProviderID? = nil, autoStartLogin: Bool = false) {
@@ -373,6 +482,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         syncAllTabStates()
         refreshAppleMusicView()
         refreshYouTubeMusicView()
+        refreshQQMusicView()
         window?.makeKeyAndOrderFront(nil)
 
         if autoStartLogin, let target = providerID {
