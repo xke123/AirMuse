@@ -623,50 +623,63 @@ public actor QQMusicMutationProvider: MediaResourceMutationProvider {
 
         var result: [String: MediaResourceState] = [:]
 
-        if !songRefs.isEmpty {
-            let mids = songRefs.map { $0.catalogID ?? $0.canonicalID }
-            if let statuses = try? await webClient.querySongFavoriteStatuses(songMids: mids) {
-                for r in songRefs {
-                    let id = r.catalogID ?? r.canonicalID
-                    if let fav = statuses[id] {
-                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
-                    }
+        let songMids = songRefs.map { $0.catalogID ?? $0.canonicalID }
+        let albumMids = albumRefs.map { $0.catalogID ?? $0.canonicalID }
+        let playlistIDs = playlistRefs.map { $0.catalogID ?? $0.canonicalID }
+        let singerMids = artistRefs.map { $0.catalogID ?? $0.canonicalID }
+
+        async let songStatusesTask: [String: Bool]? = songMids.isEmpty
+            ? nil
+            : (try? await webClient.querySongFavoriteStatuses(songMids: songMids))
+        async let albumStatusesTask: [String: Bool]? = albumMids.isEmpty
+            ? nil
+            : (try? await webClient.queryAlbumFavoriteStatuses(albumMids: albumMids))
+        async let playlistStatusesTask: [String: Bool]? = playlistIDs.isEmpty
+            ? nil
+            : (try? await webClient.queryPlaylistFavoriteStatuses(playlistIDs: playlistIDs))
+        async let singerStatusesTask: [String: Bool]? = singerMids.isEmpty
+            ? nil
+            : (try? await webClient.querySingerFollowStatuses(singerMids: singerMids))
+
+        let (songStatuses, albumStatuses, playlistStatuses, singerStatuses) = await (
+            songStatusesTask,
+            albumStatusesTask,
+            playlistStatusesTask,
+            singerStatusesTask
+        )
+
+        if let statuses = songStatuses {
+            for r in songRefs {
+                let id = r.catalogID ?? r.canonicalID
+                if let fav = statuses[id] {
+                    result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
                 }
             }
         }
 
-        if !albumRefs.isEmpty {
-            let mids = albumRefs.map { $0.catalogID ?? $0.canonicalID }
-            if let statuses = try? await webClient.queryAlbumFavoriteStatuses(albumMids: mids) {
-                for r in albumRefs {
-                    let id = r.catalogID ?? r.canonicalID
-                    if let fav = statuses[id] {
-                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
-                    }
+        if let statuses = albumStatuses {
+            for r in albumRefs {
+                let id = r.catalogID ?? r.canonicalID
+                if let fav = statuses[id] {
+                    result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
                 }
             }
         }
 
-        if !playlistRefs.isEmpty {
-            let ids = playlistRefs.map { $0.catalogID ?? $0.canonicalID }
-            if let statuses = try? await webClient.queryPlaylistFavoriteStatuses(playlistIDs: ids) {
-                for r in playlistRefs {
-                    let id = r.catalogID ?? r.canonicalID
-                    if let fav = statuses[id] {
-                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
-                    }
+        if let statuses = playlistStatuses {
+            for r in playlistRefs {
+                let id = r.catalogID ?? r.canonicalID
+                if let fav = statuses[id] {
+                    result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
                 }
             }
         }
 
-        if !artistRefs.isEmpty {
-            let mids = artistRefs.map { $0.catalogID ?? $0.canonicalID }
-            if let statuses = try? await webClient.querySingerFollowStatuses(singerMids: mids) {
-                for r in artistRefs {
-                    let id = r.catalogID ?? r.canonicalID
-                    if let fav = statuses[id] {
-                        result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
-                    }
+        if let statuses = singerStatuses {
+            for r in artistRefs {
+                let id = r.catalogID ?? r.canonicalID
+                if let fav = statuses[id] {
+                    result[r.normalizedKey] = MediaResourceState(libraryMembership: .unknown, favorite: .known(fav))
                 }
             }
         }

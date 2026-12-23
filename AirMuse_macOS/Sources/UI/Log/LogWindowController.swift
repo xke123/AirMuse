@@ -52,6 +52,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
 
     private let copySummaryButton = NSButton()
     private let copyFullLogsButton = NSButton()
+    private let copyDetailButton = NSButton()
     private let exportZipButton = NSButton()
     private let snapshotRefreshButton = NSButton()
     private let probeButton = NSButton()
@@ -221,6 +222,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
 
         configureActionButton(copySummaryButton, title: "复制摘要", action: #selector(copySummaryClicked))
         configureActionButton(copyFullLogsButton, title: "复制日志", action: #selector(copyFullLogsClicked))
+        configureActionButton(copyDetailButton, title: "复制详情", action: #selector(copyDetailClicked))
         configureActionButton(exportZipButton, title: "导出 ZIP", action: #selector(exportZipClicked))
         configureActionButton(snapshotRefreshButton, title: "采集快照", action: #selector(refreshSnapshotsClicked))
         configureActionButton(probeButton, title: "主动探测", action: #selector(activeProbeClicked))
@@ -251,6 +253,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
 
         detailTextView.isEditable = false
         detailTextView.isSelectable = true
+        detailTextView.textContainerInset = NSSize(width: 6, height: 6)
         detailTextView.backgroundColor = NSColor(calibratedRed: 0.05, green: 0.05, blue: 0.07, alpha: 0.92)
         detailTextView.textColor = NSColor(white: 0.88, alpha: 1.0)
         detailTextView.font = NSFont.monospacedSystemFont(ofSize: 9.5, weight: .regular)
@@ -258,6 +261,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         detailScrollView.hasVerticalScroller = true
         detailScrollView.documentView = detailTextView
         container.addSubview(detailScrollView)
+        container.addSubview(copyDetailButton, positioned: .above, relativeTo: detailScrollView)
 
         reportTextView.isEditable = false
         reportTextView.isSelectable = true
@@ -314,8 +318,10 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         let bodyH = max(40, h - topH - 8)
         let detailH: CGFloat = min(110, bodyH * 0.32)
 
+        let detailY = topH + bodyH - detailH
         eventsScrollView.frame = NSRect(x: 8, y: topH, width: max(10, w - 16), height: max(20, bodyH - detailH - 4))
-        detailScrollView.frame = NSRect(x: 8, y: topH + bodyH - detailH, width: max(10, w - 16), height: detailH)
+        detailScrollView.frame = NSRect(x: 8, y: detailY, width: max(10, w - 16), height: detailH)
+        copyDetailButton.frame = NSRect(x: max(12, w - 82), y: detailY + 6, width: 64, height: 20)
         reportScrollView.frame = NSRect(x: 8, y: topH, width: max(10, w - 16), height: bodyH)
     }
 
@@ -389,6 +395,7 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
         let showEvents = (activeTab == .events)
         eventsScrollView.isHidden = !showEvents
         detailScrollView.isHidden = !showEvents
+        copyDetailButton.isHidden = !showEvents
         reportScrollView.isHidden = showEvents
         if activeTab == .snapshots {
             refreshSnapshotsClicked()
@@ -472,6 +479,14 @@ open class LogWindowController: NSWindowController, NSWindowDelegate, NSTableVie
             guard let self else { return }
             self.flashCopiedFeedback(button: self.copyFullLogsButton, restoredTitle: "复制日志")
         }
+    }
+
+    @objc private func copyDetailClicked() {
+        let text = detailTextView.string
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        flashCopiedFeedback(button: copyDetailButton, restoredTitle: "复制详情")
     }
 
     private func flashCopiedFeedback(button: NSButton, restoredTitle: String) {

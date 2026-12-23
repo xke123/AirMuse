@@ -12,6 +12,19 @@ public enum QQMusicHomeParser: Sendable {
     public static let newSongsGroupID = "qq_home_new_songs"
     public static let newSongsGroupTitle = "新歌首发"
 
+    private static let gregorianCalendar = Calendar(identifier: .gregorian)
+    private static let shanghaiCalendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        return cal
+    }()
+    private static let wikiDescRegex = try? NSRegularExpression(pattern: #"<desc>(.*?)</desc>"#, options: [.dotMatchesLineSeparators])
+    private static let wikiBasicRegex = try? NSRegularExpression(pattern: #"<basic>(.*?)</basic>"#, options: [.dotMatchesLineSeparators])
+    private static let wikiItemRegex = try? NSRegularExpression(
+        pattern: #"<item>\s*<key>(.*?)</key>\s*<value>(.*?)</value>\s*</item>"#,
+        options: [.dotMatchesLineSeparators]
+    )
+
     /// Extracts and decodes the JSON object assigned to `window.__INITIAL_DATA__` in a QQ Music SSR page.
     public static func extractInitialData(from html: String) -> [String: Any]? {
         guard let markerRange = html.range(of: "window.__INITIAL_DATA__") else {
@@ -791,7 +804,7 @@ public enum QQMusicHomeParser: Sendable {
                             comps.year = parts[0]
                             comps.month = parts[1]
                             comps.day = parts[2]
-                            return Calendar(identifier: .gregorian).date(from: comps)
+                            return gregorianCalendar.date(from: comps)
                         }()
                         return MusicAlbum(
                             id: albumMid,
@@ -890,7 +903,7 @@ public enum QQMusicHomeParser: Sendable {
         }
 
         var desc: String?
-        if let descRegex = try? NSRegularExpression(pattern: #"<desc>(.*?)</desc>"#, options: [.dotMatchesLineSeparators]),
+        if let descRegex = wikiDescRegex,
            let match = descRegex.firstMatch(in: xml, range: NSRange(xml.startIndex..., in: xml)),
            let r = Range(match.range(at: 1), in: xml) {
             let cleaned = unwrapCDATA(String(xml[r]))
@@ -900,14 +913,11 @@ public enum QQMusicHomeParser: Sendable {
         }
 
         var basicItems: [(String, String)] = []
-        if let basicRegex = try? NSRegularExpression(pattern: #"<basic>(.*?)</basic>"#, options: [.dotMatchesLineSeparators]),
+        if let basicRegex = wikiBasicRegex,
            let basicMatch = basicRegex.firstMatch(in: xml, range: NSRange(xml.startIndex..., in: xml)),
            let br = Range(basicMatch.range(at: 1), in: xml) {
             let basicBody = String(xml[br])
-            if let itemRegex = try? NSRegularExpression(
-                pattern: #"<item>\s*<key>(.*?)</key>\s*<value>(.*?)</value>\s*</item>"#,
-                options: [.dotMatchesLineSeparators]
-            ) {
+            if let itemRegex = wikiItemRegex {
                 let matches = itemRegex.matches(in: basicBody, range: NSRange(basicBody.startIndex..., in: basicBody))
                 for m in matches {
                     guard let kr = Range(m.range(at: 1), in: basicBody),
@@ -1631,9 +1641,7 @@ public enum QQMusicHomeParser: Sendable {
                 pubTime = s.trimmingCharacters(in: .whitespacesAndNewlines)
             } else if let ts = (dict["pubtime"] as? Int64) ?? (dict["pubtime"] as? Int).map(Int64.init) ?? (dict["pubtime"] as? NSNumber)?.int64Value, ts > 0 {
                 let date = Date(timeIntervalSince1970: TimeInterval(ts))
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
-                let c = cal.dateComponents([.year, .month, .day], from: date)
+                let c = shanghaiCalendar.dateComponents([.year, .month, .day], from: date)
                 if let y = c.year, let m = c.month, let d = c.day {
                     pubTime = String(format: "%04d-%02d-%02d", y, m, d)
                 } else {

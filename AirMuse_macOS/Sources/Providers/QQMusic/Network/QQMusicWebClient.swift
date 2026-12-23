@@ -12,6 +12,10 @@ public actor QQMusicWebClient {
     private let transport: any HTTPTransportProtocol
     private let cookieProvider: CookieProvider
 
+    private static let maxTrackNumericCacheSize = 1000
+
+    private var lastRawCookie: String?
+    private var lastCookieMap: [String: String] = [:]
     private var lastAuthAccountKey: String?
     private var cachedEncryptUin: String?
     private var cachedLikePlaylistTid: Int64?
@@ -27,16 +31,30 @@ public actor QQMusicWebClient {
         self.cookieProvider = cookieProvider
     }
 
+    private func currentCookieMap() async -> [String: String] {
+        guard let raw = await cookieProvider(), !raw.isEmpty else {
+            lastRawCookie = nil
+            lastCookieMap = [:]
+            return [:]
+        }
+        if lastRawCookie == raw {
+            return lastCookieMap
+        }
+        let parsed = QQMusicCookieAuth.parseCookieHeader(raw)
+        lastRawCookie = raw
+        lastCookieMap = parsed
+        return parsed
+    }
+
     public func hasAuthenticatedSession() async -> Bool {
-        guard let raw = await cookieProvider(), !raw.isEmpty else { return false }
-        let map = QQMusicCookieAuth.parseCookieHeader(raw)
+        let map = await currentCookieMap()
+        guard !map.isEmpty else { return false }
         return QQMusicCookieAuth.hasAuthCookies(in: map)
     }
 
     public func currentAccountID() async -> String? {
-        guard let raw = await cookieProvider(), !raw.isEmpty else { return nil }
-        let map = QQMusicCookieAuth.parseCookieHeader(raw)
-        guard QQMusicCookieAuth.hasAuthCookies(in: map) else { return nil }
+        let map = await currentCookieMap()
+        guard !map.isEmpty, QQMusicCookieAuth.hasAuthCookies(in: map) else { return nil }
         return QQMusicCookieAuth.extractAccountID(from: map)
     }
 
@@ -420,11 +438,9 @@ public actor QQMusicWebClient {
     }
 
     private func requireAuthContext() async throws -> AuthContext {
-        guard let raw = await cookieProvider(), !raw.isEmpty else {
-            throw MediaActionError.notAuthenticated
-        }
-        let map = QQMusicCookieAuth.parseCookieHeader(raw)
-        guard QQMusicCookieAuth.hasAuthCookies(in: map),
+        let map = await currentCookieMap()
+        guard !map.isEmpty,
+              QQMusicCookieAuth.hasAuthCookies(in: map),
               let uin = QQMusicCookieAuth.extractAccountID(from: map),
               !uin.isEmpty else {
             throw MediaActionError.notAuthenticated
@@ -433,6 +449,7 @@ public actor QQMusicWebClient {
             lastAuthAccountKey = uin
             cachedEncryptUin = nil
             cachedLikePlaylistTid = nil
+            trackNumericInfoCache.removeAll()
             cachedCollectedAlbumMids.removeAll()
             cachedCollectedPlaylistIDs.removeAll()
         }
@@ -536,7 +553,7 @@ public actor QQMusicWebClient {
            let euin = (creator["encrypt_uin"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
            !euin.isEmpty {
             cachedEncryptUin = euin
-            AppLogger.shared.log(category: .network, level: .info, message: "QQ 音乐已解析 encrypt_uin (长度=\(euin.count))")
+            AppLogger.shared.log(category: .network, level: .debug, message: "QQ 音乐已解析 encrypt_uin (长度=\(euin.count))")
             return euin
         }
         AppLogger.shared.log(category: .network, level: .warn, message: "QQ 音乐未能从主页接口获取 encrypt_uin，回退使用原始账号标识")
@@ -650,12 +667,14 @@ public actor QQMusicWebClient {
             let reqCode = (req["code"] as? Int) ?? (req["code"] as? NSNumber)?.intValue ?? -1
             let body = req["data"] as? [String: Any]
             let list = (body?["v_list"] as? [[String: Any]]) ?? (body?["albumlist"] as? [[String: Any]]) ?? []
+            let total = (body?["total"] as? Int) ?? (body?["total"] as? NSNumber)?.intValue
+            let totalText = total.map(String.init) ?? "unknown"
             AppLogger.shared.log(
                 category: .network,
-                level: .info,
-                message: "QQ 音乐我的专辑主接口响应: reqCode=\(reqCode), items=\(list.count)"
+                level: .debug,
+                message: "QQ 音乐我的专辑主接口响应: reqCode=\(reqCode), items=\(list.count), total=\(totalText)"
             )
-            if reqCode == 0 && !list.isEmpty {
+            if reqCode == 0 && (!list.isEmpty || total == 0) {
                 cacheCollectedAlbums(from: list, reset: safeOffset == 0)
                 return primaryData
             }
@@ -682,7 +701,7 @@ public actor QQMusicWebClient {
             let list = (body["albumlist"] as? [[String: Any]]) ?? (body["v_list"] as? [[String: Any]]) ?? []
             AppLogger.shared.log(
                 category: .network,
-                level: .info,
+                level: .debug,
                 message: "QQ 音乐我的专辑回退接口响应: code=\(cgiCode), items=\(list.count)"
             )
             if !list.isEmpty {
@@ -756,7 +775,7 @@ public actor QQMusicWebClient {
 
         AppLogger.shared.log(
             category: .network,
-            level: .info,
+            level: .debug,
             message: "QQ 音乐我的歌单主接口响应: created(code=\(createdCode), count=\(createdList.count)), collected(code=\(collectedCode), count=\(collectedList.count))"
         )
 
@@ -778,7 +797,7 @@ public actor QQMusicWebClient {
                let list = body["disslist"] as? [[String: Any]], !list.isEmpty {
                 createdDataDict = body
                 createdList = list
-                AppLogger.shared.log(category: .network, level: .info, message: "QQ 音乐自建歌单回退接口响应: count=\(list.count)")
+                AppLogger.shared.log(category: .network, level: .debug, message: "QQ 音乐自建歌单回退接口响应: count=\(list.count)")
             }
         }
 
@@ -803,7 +822,7 @@ public actor QQMusicWebClient {
                let list = body["cdlist"] as? [[String: Any]], !list.isEmpty {
                 collectedDataDict = body
                 collectedList = list
-                AppLogger.shared.log(category: .network, level: .info, message: "QQ 音乐收藏歌单回退接口响应: count=\(list.count)")
+                AppLogger.shared.log(category: .network, level: .debug, message: "QQ 音乐收藏歌单回退接口响应: count=\(list.count)")
             }
         }
 
@@ -879,12 +898,14 @@ public actor QQMusicWebClient {
                 ?? (body?["vec_singer"] as? [[String: Any]])
                 ?? []
             let keysSummary = body.map { $0.keys.sorted().joined(separator: ",") } ?? "nil"
+            let total = (body?["Total"] as? Int) ?? (body?["Total"] as? NSNumber)?.intValue ?? (body?["total"] as? Int) ?? (body?["total"] as? NSNumber)?.intValue
+            let totalText = total.map(String.init) ?? "unknown"
             AppLogger.shared.log(
                 category: .network,
-                level: .info,
-                message: "QQ 音乐关注歌手主接口响应: reqCode=\(reqCode), items=\(list.count), keys=[\(keysSummary)]"
+                level: .debug,
+                message: "QQ 音乐关注歌手主接口响应: reqCode=\(reqCode), items=\(list.count), total=\(totalText), keys=[\(keysSummary)]"
             )
-            if reqCode == 0 && !list.isEmpty {
+            if reqCode == 0 && (!list.isEmpty || total == 0) {
                 return primaryData
             }
         }
@@ -911,7 +932,7 @@ public actor QQMusicWebClient {
             let list = (body["list"] as? [[String: Any]]) ?? (body["List"] as? [[String: Any]]) ?? []
             AppLogger.shared.log(
                 category: .network,
-                level: .info,
+                level: .debug,
                 message: "QQ 音乐关注歌手回退接口响应: code=\(cgiCode), items=\(list.count)"
             )
             if !list.isEmpty {
@@ -1130,6 +1151,9 @@ public actor QQMusicWebClient {
                 ?? 0
             if songID > 0 {
                 let info = (id: songID, type: songType)
+                if trackNumericInfoCache.count >= Self.maxTrackNumericCacheSize {
+                    trackNumericInfoCache.removeAll(keepingCapacity: true)
+                }
                 trackNumericInfoCache[trimmed] = info
                 return info
             }
@@ -1240,17 +1264,28 @@ public actor QQMusicWebClient {
         }
         let auth = try await requireAuthContext()
         let payload: [String: Any] = [
-            "comm": androidWriteComm(auth),
+            "comm": webAuthComm(auth),
             "req": [
                 "module": "music.musicasset.PlaylistFavWrite",
                 "method": enabled ? "FavPlaylist" : "CancelFavPlaylist",
                 "param": [
-                    "v_tid": [tid]
+                    "v_playlistId": [tid]
                 ]
             ]
         ]
         let data = try await postMusicUData(payload: payload)
-        _ = try verifyMusicUResponse(data)
+        do {
+            _ = try verifyMusicUResponse(data)
+        } catch {
+            let rawSnippet = String(decoding: data.prefix(400), as: UTF8.self)
+                .replacingOccurrences(of: "\n", with: " ")
+            AppLogger.shared.log(
+                category: .network,
+                level: .warn,
+                message: "QQ 音乐歌单\(enabled ? "收藏" : "取消收藏")失败: tid=\(tid), loginType=\(auth.loginType), error=\(error.localizedDescription), raw=\(rawSnippet)"
+            )
+            throw error
+        }
         if enabled {
             cachedCollectedPlaylistIDs.insert(trimmed)
         } else {
@@ -1287,28 +1322,39 @@ public actor QQMusicWebClient {
 
     // MARK: - Low-Level Transport
 
-    private func postMusicUData(payload: [String: Any]) async throws -> Data {
-        guard let url = URL(string: "https://u.y.qq.com/cgi-bin/musicu.fcg") else {
-            throw CoreError.transport(statusCode: nil, message: "Invalid QQ Music API URL")
+    private func sendRequest(
+        urlString: String,
+        method: HTTPMethod,
+        body: Data? = nil,
+        referer: String,
+        includeOrigin: Bool = true,
+        extraHeaders: [String: String] = [:],
+        failureLabel: String
+    ) async throws -> Data {
+        guard let url = URL(string: urlString) else {
+            throw CoreError.transport(statusCode: nil, message: "Invalid QQ Music URL: \(urlString)")
         }
-        let bodyData = try JSONSerialization.data(withJSONObject: payload, options: [])
 
         var headers: [String: String] = [
             "User-Agent": QQMusicCookieAuth.desktopSafariUserAgent,
             "Accept-Language": "zh-CN,zh;q=0.9",
-            "Content-Type": "application/json; charset=utf-8",
-            "Referer": "\(QQMusicCookieAuth.origin)/",
-            "Origin": QQMusicCookieAuth.origin
+            "Referer": referer
         ]
+        if includeOrigin {
+            headers["Origin"] = QQMusicCookieAuth.origin
+        }
+        for (k, v) in extraHeaders {
+            headers[k] = v
+        }
         if let cookie = await cookieProvider(), !cookie.isEmpty {
             headers["Cookie"] = QQMusicCookieAuth.normalizeCookieHeader(cookie)
         }
 
         let request = HTTPRequest(
-            method: .post,
+            method: method,
             url: url,
             headers: headers,
-            body: bodyData,
+            body: body,
             policy: RequestPolicy(
                 totalDeadlineSeconds: 18.0,
                 attemptTimeoutSeconds: 12.0,
@@ -1332,105 +1378,44 @@ public actor QQMusicWebClient {
         }
 
         guard (200..<300).contains(response.statusCode) else {
-            throw CoreError.server(statusCode: response.statusCode, message: "QQ 音乐接口请求失败 (HTTP \(response.statusCode))")
+            throw CoreError.server(statusCode: response.statusCode, message: "\(failureLabel) (HTTP \(response.statusCode))")
         }
 
         return response.data
+    }
+
+    private func postMusicUData(payload: [String: Any]) async throws -> Data {
+        let bodyData = try JSONSerialization.data(withJSONObject: payload, options: [])
+        return try await sendRequest(
+            urlString: "https://u.y.qq.com/cgi-bin/musicu.fcg",
+            method: .post,
+            body: bodyData,
+            referer: "\(QQMusicCookieAuth.origin)/",
+            includeOrigin: true,
+            extraHeaders: ["Content-Type": "application/json; charset=utf-8"],
+            failureLabel: "QQ 音乐接口请求失败"
+        )
     }
 
     private func getJSONData(urlString: String, referer: String) async throws -> Data {
-        guard let url = URL(string: urlString) else {
-            throw CoreError.transport(statusCode: nil, message: "Invalid QQ Music URL: \(urlString)")
-        }
-
-        var headers: [String: String] = [
-            "User-Agent": QQMusicCookieAuth.desktopSafariUserAgent,
-            "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "zh-CN,zh;q=0.9",
-            "Referer": referer,
-            "Origin": QQMusicCookieAuth.origin
-        ]
-        if let cookie = await cookieProvider(), !cookie.isEmpty {
-            headers["Cookie"] = QQMusicCookieAuth.normalizeCookieHeader(cookie)
-        }
-
-        let request = HTTPRequest(
+        return try await sendRequest(
+            urlString: urlString,
             method: .get,
-            url: url,
-            headers: headers,
-            policy: RequestPolicy(
-                totalDeadlineSeconds: 18.0,
-                attemptTimeoutSeconds: 12.0,
-                maxRetries: 1,
-                priority: .normal,
-                authScope: .publicCatalog(providerID: ProviderID.qqMusic.rawValue, storefront: "CN")
-            )
+            referer: referer,
+            includeOrigin: true,
+            extraHeaders: ["Accept": "application/json, text/plain, */*"],
+            failureLabel: "QQ 音乐接口请求失败"
         )
-
-        let response: HTTPResponse
-        do {
-            response = try await transport.send(request, timeoutSeconds: 12.0)
-        } catch let err as URLError {
-            if err.code == .notConnectedToInternet || err.code == .networkConnectionLost {
-                throw CoreError.offline
-            }
-            if err.code == .timedOut {
-                throw CoreError.timeout
-            }
-            throw CoreError.transport(statusCode: nil, message: err.localizedDescription)
-        }
-
-        guard (200..<300).contains(response.statusCode) else {
-            throw CoreError.server(statusCode: response.statusCode, message: "QQ 音乐接口请求失败 (HTTP \(response.statusCode))")
-        }
-
-        return response.data
     }
 
     private func fetchHTML(urlString: String) async throws -> String {
-        guard let url = URL(string: urlString) else {
-            throw CoreError.transport(statusCode: nil, message: "Invalid QQ Music URL: \(urlString)")
-        }
-
-        var headers: [String: String] = [
-            "User-Agent": QQMusicCookieAuth.desktopSafariUserAgent,
-            "Accept-Language": "zh-CN,zh;q=0.9",
-            "Referer": "\(QQMusicCookieAuth.origin)/"
-        ]
-        if let cookie = await cookieProvider(), !cookie.isEmpty {
-            headers["Cookie"] = QQMusicCookieAuth.normalizeCookieHeader(cookie)
-        }
-
-        let request = HTTPRequest(
+        let data = try await sendRequest(
+            urlString: urlString,
             method: .get,
-            url: url,
-            headers: headers,
-            policy: RequestPolicy(
-                totalDeadlineSeconds: 18.0,
-                attemptTimeoutSeconds: 12.0,
-                maxRetries: 1,
-                priority: .normal,
-                authScope: .publicCatalog(providerID: ProviderID.qqMusic.rawValue, storefront: "CN")
-            )
+            referer: "\(QQMusicCookieAuth.origin)/",
+            includeOrigin: false,
+            failureLabel: "QQ 音乐页面请求失败"
         )
-
-        let response: HTTPResponse
-        do {
-            response = try await transport.send(request, timeoutSeconds: 12.0)
-        } catch let err as URLError {
-            if err.code == .notConnectedToInternet || err.code == .networkConnectionLost {
-                throw CoreError.offline
-            }
-            if err.code == .timedOut {
-                throw CoreError.timeout
-            }
-            throw CoreError.transport(statusCode: nil, message: err.localizedDescription)
-        }
-
-        guard (200..<300).contains(response.statusCode) else {
-            throw CoreError.server(statusCode: response.statusCode, message: "QQ 音乐页面请求失败 (HTTP \(response.statusCode))")
-        }
-
-        return String(decoding: response.data, as: UTF8.self)
+        return String(decoding: data, as: UTF8.self)
     }
 }
