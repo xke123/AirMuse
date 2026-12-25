@@ -165,5 +165,4 @@ let package = Package(
 private let sharedSwiftSettings: [SwiftSetting] = [
     .swiftLanguageMode(.v6),
     .enableExperimentalFeature("StrictConcurrency"),
-    .unsafeFlags(["-sdk", "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk"]),
 ]

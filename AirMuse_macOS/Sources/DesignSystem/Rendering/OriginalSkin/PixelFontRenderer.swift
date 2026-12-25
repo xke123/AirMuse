@@ -300,7 +300,13 @@ public enum PixelFontRenderer {
         let rawPath = CGMutablePath()
         for run in runs {
             let attrs = CTRunGetAttributes(run) as NSDictionary
-            let runFont = (attrs[kCTFontAttributeName] as! CTFont?) ?? ctFont
+            let runFont: CTFont
+            if let rawFont = attrs[kCTFontAttributeName],
+               CFGetTypeID(rawFont as CFTypeRef) == CTFontGetTypeID() {
+                runFont = unsafeBitCast(rawFont as CFTypeRef, to: CTFont.self)
+            } else {
+                runFont = ctFont
+            }
             let count = CTRunGetGlyphCount(run)
             var glyphs = [CGGlyph](repeating: 0, count: count)
             var positions = [CGPoint](repeating: .zero, count: count)

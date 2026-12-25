@@ -8,6 +8,22 @@ import Playback
 import Lyrics
 import Providers
 
+// MARK: - DeferredBox
+
+/// Concurrency-safe deferred reference holder for breaking initialization cycles
+/// in `CompositionRoot` without unsafe mutable reference boxes.
+private actor DeferredBox<Value: Sendable> {
+    private var value: Value?
+
+    func set(_ newValue: Value) {
+        self.value = newValue
+    }
+
+    func get() -> Value? {
+        value
+    }
+}
+
 // MARK: - CompositionRoot
 
 /// Central dependency assembly for M.log Core V2.
@@ -59,6 +75,8 @@ public final class CompositionRoot {
         clock: any ClockProtocol = SystemClock(),
         transport: any HTTPTransportProtocol = URLSessionHTTPTransport(),
         secureStore: any SecureKeyValueStore = AppPrivateStore.shared,
+        imageCache: ImageCacheV2 = .shared,
+        ampClient: AppleMusicAmpClient = .shared,
         cacheDatabaseURL: URL? = nil
     ) {
         self.clock = clock
@@ -73,7 +91,7 @@ public final class CompositionRoot {
         self.cacheDatabase = SQLiteDatabase(dbURL: dbURL)
         let cacheStore = SQLiteCacheStore(dbURL: dbURL, clock: clock)
         self.sqlCacheStore = cacheStore
-        self.imageCache = ImageCacheV2.shared
+        self.imageCache = imageCache
 
         let store = PlaybackStore()
         self.playbackStore = store
@@ -88,7 +106,7 @@ public final class CompositionRoot {
         }
         self.webEngine = engine
 
-        let authBackend = AmpSessionAuthBackend(ampClient: .shared)
+        let authBackend = AmpSessionAuthBackend(ampClient: ampClient)
         let coordinator = SessionCoordinator(
             providerID: "apple_music",
             vault: vault,
@@ -214,8 +232,7 @@ public final class CompositionRoot {
         // Isolated persistent NetEase Cloud Music session, native AVPlayer engine & direct lyrics
         let neteaseDataStore = WKWebsiteDataStore(forIdentifier: NetEaseMusicCookieAuth.dataStoreIdentifier)
         let neteasePlayerHost = NetEaseAVPlayerHost()
-        final class NetEaseEngineRef: @unchecked Sendable { var engine: NetEaseMusicNativeEngine? }
-        let neteaseEngineRef = NetEaseEngineRef()
+        let neteaseEngineBox = DeferredBox<NetEaseMusicNativeEngine>()
 
         let neteaseAuthBackend = NetEaseMusicAuthBackend(transport: transport)
         let neteaseCoordinator = SessionCoordinator(
@@ -224,7 +241,7 @@ public final class CompositionRoot {
             backend: neteaseAuthBackend,
             clock: clock,
             onEngineIsolate: {
-                await neteaseEngineRef.engine?.isolateAndReset()
+                await neteaseEngineBox.get()?.isolateAndReset()
             },
             onClearWebSessionData: {
                 await { @MainActor in
@@ -249,7 +266,7 @@ public final class CompositionRoot {
         }
         self.neteaseMusicWebClient = neteaseWebClient
         let neteaseEngine = NetEaseMusicNativeEngine(webClient: neteaseWebClient, playerHost: neteasePlayerHost)
-        neteaseEngineRef.engine = neteaseEngine
+        Task { await neteaseEngineBox.set(neteaseEngine) }
         self.neteaseMusicEngine = neteaseEngine
         let neteaseLyrics = NetEaseMusicLyricsProvider(webClient: neteaseWebClient)
         self.neteaseMusicLyricsProvider = neteaseLyrics
@@ -266,10 +283,9 @@ public final class CompositionRoot {
 
         // Isolated persistent Spotify session (OAuth 2.0 PKCE + Web Playback SDK)
         let spotifyDataStore = WKWebsiteDataStore(forIdentifier: SpotifyAuthConfig.dataStoreIdentifier)
-        final class SpotifyOAuthRef: @unchecked Sendable { var controller: SpotifyOAuthController? }
-        let spotifyOAuthRef = SpotifyOAuthRef()
+        let spotifyOAuthBox = DeferredBox<SpotifyOAuthController>()
         let spotifyTokenProvider: @Sendable () async -> String? = {
-            await spotifyOAuthRef.controller?.validAccessToken()
+            await spotifyOAuthBox.get()?.validAccessToken()
         }
         let spotifyRuntime = SpotifyWebRuntime(dataStore: spotifyDataStore, tokenProvider: spotifyTokenProvider)
         self.spotifyWebRuntime = spotifyRuntime
@@ -302,7 +318,7 @@ public final class CompositionRoot {
             vault: vault,
             transport: transport
         )
-        spotifyOAuthRef.controller = spotifyOAuth
+        Task { await spotifyOAuthBox.set(spotifyOAuth) }
         self.spotifyOAuthController = spotifyOAuth
         let spotifyProv = SpotifyProvider(sessionCoordinator: spotifyCoordinator)
         self.spotifyProvider = spotifyProv

@@ -65,11 +65,6 @@ public actor SpotifyWebEngine: PlaybackEngineProtocol {
         if let token = await tokenProvider() {
             await MainActor.run { runtime.pushAccessToken(token) }
         }
-        try await MainActor.run {
-            Task { @MainActor in
-                try? await runtime.loadIfNeeded()
-            }
-        }
         try await runtime.loadIfNeeded()
         try await runtime.waitUntilReady(deadlineSeconds: deadlineSeconds)
     }

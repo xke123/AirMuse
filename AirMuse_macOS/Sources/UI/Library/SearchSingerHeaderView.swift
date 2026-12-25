@@ -1,6 +1,7 @@
 import AppKit
 import Domain
 import DesignSystem
+import Infrastructure
 
 // MARK: - SearchSingerHeaderView
 
@@ -176,16 +177,12 @@ public final class SearchSingerHeaderView: NSView {
 
         if let url = card.artworkURL {
             imageTask = Task { @MainActor [weak self] in
-                do {
-                    let (data, _) = try await URLSession.shared.data(from: url)
-                    guard !Task.isCancelled, let self, self.currentCard?.id == card.id else { return }
-                    if let img = NSImage(data: data) {
-                        self.hasImage = true
-                        self.avatarLayer.contents = img
-                        self.avatarLayer.isHidden = false
-                        self.avatarFallbackIcon.isHidden = true
-                    }
-                } catch {}
+                guard let img = await ImageCacheV2.shared.image(for: url, targetPixelSize: 160) else { return }
+                guard !Task.isCancelled, let self, self.currentCard?.id == card.id else { return }
+                self.hasImage = true
+                self.avatarLayer.contents = img
+                self.avatarLayer.isHidden = false
+                self.avatarFallbackIcon.isHidden = true
             }
         }
     }

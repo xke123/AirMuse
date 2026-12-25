@@ -1,6 +1,7 @@
 import AppKit
 import Domain
 import DesignSystem
+import Infrastructure
 
 // MARK: - SearchTopResultSidebarView
 
@@ -177,11 +178,9 @@ public final class SearchTopResultSidebarView: NSView {
 
     private func loadImage(from url: URL, apply: @escaping @MainActor (NSImage) -> Void) {
         let task = Task { @MainActor in
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                guard !Task.isCancelled, let image = NSImage(data: data) else { return }
-                apply(image)
-            } catch {}
+            guard let image = await ImageCacheV2.shared.image(for: url, targetPixelSize: 240) else { return }
+            guard !Task.isCancelled else { return }
+            apply(image)
         }
         imageTasks.append(task)
     }

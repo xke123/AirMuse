@@ -1,5 +1,6 @@
 import AppKit
 import DesignSystem
+import Infrastructure
 
 // MARK: - ArtistSidebarHeaderView
 
@@ -233,20 +234,16 @@ public final class ArtistSidebarHeaderView: NSView {
         }
 
         imageTask = Task { @MainActor [weak self] in
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                guard !Task.isCancelled, let self, self.currentArtworkURL == url else { return }
-                if let img = NSImage(data: data) {
-                    if img.size.width > 1, img.size.height > 1 {
-                        self.coverAspectRatio = img.size.height / img.size.width
-                    } else {
-                        self.coverAspectRatio = 1.0
-                    }
-                    self.avatarView.image = img
-                    self.needsLayout = true
-                    self.onPreferredHeightChanged?()
-                }
-            } catch {}
+            guard let img = await ImageCacheV2.shared.image(for: url, targetPixelSize: 400) else { return }
+            guard !Task.isCancelled, let self, self.currentArtworkURL == url else { return }
+            if img.size.width > 1, img.size.height > 1 {
+                self.coverAspectRatio = img.size.height / img.size.width
+            } else {
+                self.coverAspectRatio = 1.0
+            }
+            self.avatarView.image = img
+            self.needsLayout = true
+            self.onPreferredHeightChanged?()
         }
     }
 

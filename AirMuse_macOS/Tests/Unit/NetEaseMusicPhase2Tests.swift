@@ -1,4 +1,5 @@
-import XCTest
+import Foundation
+import Testing
 import Domain
 import Infrastructure
 @testable import Providers
@@ -10,15 +11,16 @@ private final class NetEasePhase2MockTransport: HTTPTransportProtocol, @unchecke
         if let handler {
             return try await handler(request)
         }
-        return HTTPResponse(statusCode: 200, headers: [:], data: Data())
+        return HTTPResponse(statusCode: 200, headers: [:], data: Data(), url: URL(string: "https://mock.local")!)
     }
 }
 
-final class NetEaseMusicPhase2Tests: XCTestCase {
+@Suite("NetEaseMusicPhase2Tests")
+struct NetEaseMusicPhase2Tests {
 
     // MARK: - Direct Official Lyrics
 
-    func testLyricsParserMergesSyncedLyricsAndTranslations() {
+    @Test func testLyricsParserMergesSyncedLyricsAndTranslations() {
         let json = """
         {
           "code": 200,
@@ -35,18 +37,18 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
             trackKey: "netease_music:186016",
             songID: "186016"
         )
-        XCTAssertNotNil(doc)
-        XCTAssertTrue(doc?.isSynced == true)
-        XCTAssertEqual(doc?.sourceName, "网易云音乐")
-        XCTAssertEqual(doc?.confidenceScore, 100)
-        XCTAssertEqual(doc?.lines.count, 2)
-        XCTAssertEqual(doc?.lines[0].text, "Hello world")
-        XCTAssertEqual(doc?.lines[0].translation, "你好世界")
-        XCTAssertEqual(doc?.lines[1].text, "Second line")
-        XCTAssertEqual(doc?.lines[1].translation, "第二行")
+        #expect(doc != nil)
+        #expect(doc?.isSynced == true)
+        #expect(doc?.sourceName == "网易云音乐")
+        #expect(doc?.confidenceScore == 100)
+        #expect(doc?.lines.count == 2)
+        #expect(doc?.lines[0].text == "Hello world")
+        #expect(doc?.lines[0].translation == "你好世界")
+        #expect(doc?.lines[1].text == "Second line")
+        #expect(doc?.lines[1].translation == "第二行")
     }
 
-    func testLyricsParserHandlesInstrumentalAndPlainLyrics() {
+    @Test func testLyricsParserHandlesInstrumentalAndPlainLyrics() {
         let instrumentalJSON = """
         { "code": 200, "nolyric": true }
         """
@@ -55,8 +57,8 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
             trackKey: "netease_music:100",
             songID: "100"
         )
-        XCTAssertEqual(instDoc?.statusText, "纯音乐")
-        XCTAssertFalse(instDoc?.isSynced == true)
+        #expect(instDoc?.statusText == "纯音乐")
+        #expect(!(instDoc?.isSynced == true))
 
         let plainJSON = """
         { "code": 200, "lrc": { "lyric": "First untimed line\\nSecond untimed line" } }
@@ -66,11 +68,11 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
             trackKey: "netease_music:200",
             songID: "200"
         )
-        XCTAssertFalse(plainDoc?.isSynced == true)
-        XCTAssertEqual(plainDoc?.lines.count, 2)
+        #expect(!(plainDoc?.isSynced == true))
+        #expect(plainDoc?.lines.count == 2)
     }
 
-    func testLyricsProviderSkipsNonNetEaseTracks() async throws {
+    @Test func testLyricsProviderSkipsNonNetEaseTracks() async throws {
         let client = NetEaseMusicWebClient(transport: NetEasePhase2MockTransport()) { nil }
         let provider = NetEaseMusicLyricsProvider(webClient: client)
 
@@ -84,28 +86,28 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
             providerTrackID: "001"
         )
         let result = try await provider.fetchLyrics(for: qqTrack)
-        XCTAssertNil(result)
+        #expect(result == nil)
     }
 
     // MARK: - Native AVPlayer Engine
 
-    func testNativeEngineRejectsStaleSessionAndReportsUnavailableTrack() async throws {
+    @Test func testNativeEngineRejectsStaleSessionAndReportsUnavailableTrack() async throws {
         let transport = NetEasePhase2MockTransport()
         transport.handler = { _ in
             let greyJSON = """
             { "code": 200, "data": [{ "id": 999999, "url": null, "br": 0, "fee": 1 }] }
             """
-            return HTTPResponse(statusCode: 200, headers: [:], data: Data(greyJSON.utf8))
+            return HTTPResponse(statusCode: 200, headers: [:], data: Data(greyJSON.utf8), url: URL(string: "https://mock.local")!)
         }
         let client = NetEaseMusicWebClient(transport: transport) { "MUSIC_U=abcdef0123456789abcdef" }
         let host = await MainActor.run { NetEaseAVPlayerHost() }
         let engine = NetEaseMusicNativeEngine(webClient: client, playerHost: host)
 
         let session = SessionContext(
-            sessionID: UUID(),
             providerID: ProviderID.neteaseMusic.rawValue,
             accountID: "12345",
             storefront: "CN",
+            sessionID: UUID(),
             generation: 1
         )
         try await engine.prepare(sessionContext: session, deadlineSeconds: 5)
@@ -115,13 +117,14 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
         let staleCtx = PlaybackOperationContext(
             sessionID: UUID(),
             engineInstanceID: eid,
-            operationID: UUID()
+            operationID: 1,
+            trackID: "999999"
         )
         do {
             try await engine.execute(.play, context: staleCtx)
-            XCTFail("Expected staleSession")
+            Issue.record("Expected staleSession")
         } catch let err as CoreError {
-            XCTAssertEqual(err, .staleSession)
+            #expect(err == .staleSession)
         }
 
         // Valid session + unavailable grey track emits buffering then failed
@@ -129,19 +132,20 @@ final class NetEaseMusicPhase2Tests: XCTestCase {
         let validCtx = PlaybackOperationContext(
             sessionID: session.sessionID,
             engineInstanceID: eid,
-            operationID: UUID()
+            operationID: 2,
+            trackID: "999999"
         )
-        try await engine.execute(.playItem(id: "999999", kind: "song", storefront: "CN"), context: validCtx)
+        try await engine.execute(.playItem(id: "999999", kind: .song, startIndex: 0), context: validCtx)
 
         var sawFailed = false
         for await event in stream {
             if case .stateChanged(let ctx, .failed(let msg)) = event, ctx == validCtx {
-                XCTAssertTrue(msg.contains("黑胶 VIP") || msg.contains("不可播放"))
+                #expect(msg.contains("黑胶 VIP") || msg.contains("不可播放"))
                 sawFailed = true
                 break
             }
         }
-        XCTAssertTrue(sawFailed)
+        #expect(sawFailed)
         await engine.isolateAndReset()
     }
 }

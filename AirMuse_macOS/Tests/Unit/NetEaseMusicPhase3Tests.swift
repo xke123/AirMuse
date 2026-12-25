@@ -1,12 +1,14 @@
-import XCTest
+import Foundation
+import Testing
 @testable import Providers
 @testable import Domain
 
-final class NetEaseMusicPhase3Tests: XCTestCase {
+@Suite("NetEaseMusicPhase3Tests")
+struct NetEaseMusicPhase3Tests {
 
     // MARK: - Track Parsing
 
-    func testParseTrackSupportsBothV3AndNewSongsSchemas() {
+    @Test func testParseTrackSupportsBothV3AndNewSongsSchemas() {
         let httpCover = "http://" + "music.163.com" + "/cover/18905.jpg"
         let httpsCover = "https://" + "music.163.com" + "/cover/18918.jpg"
 
@@ -19,14 +21,14 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
             "fee": 1
         ]
         let v3Track = NetEaseMusicParser.parseTrack(from: v3Dict)
-        XCTAssertNotNil(v3Track)
-        XCTAssertEqual(v3Track?.id, "186016")
-        XCTAssertEqual(v3Track?.title, "晴天")
-        XCTAssertEqual(v3Track?.artistName, "周杰伦")
-        XCTAssertEqual(v3Track?.albumTitle, "叶惠美")
-        XCTAssertEqual(v3Track?.durationMs, 269000)
-        XCTAssertEqual(v3Track?.isVIP, true)
-        XCTAssertEqual(v3Track?.artworkURL?.scheme, "https")
+        #expect(v3Track != nil)
+        #expect(v3Track?.id == "186016")
+        #expect(v3Track?.title == "晴天")
+        #expect(v3Track?.artistName == "周杰伦")
+        #expect(v3Track?.albumTitle == "叶惠美")
+        #expect(v3Track?.durationMs == 269000)
+        #expect(v3Track?.isVIP == true)
+        #expect(v3Track?.artworkURL?.scheme == "https")
 
         let fmDict: [String: Any] = [
             "id": 200001,
@@ -37,15 +39,15 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
             "fee": 8
         ]
         let fmTrack = NetEaseMusicParser.parseTrack(from: fmDict)
-        XCTAssertNotNil(fmTrack)
-        XCTAssertEqual(fmTrack?.id, "200001")
-        XCTAssertEqual(fmTrack?.durationMs, 226000)
-        XCTAssertEqual(fmTrack?.isVIP, false)
+        #expect(fmTrack != nil)
+        #expect(fmTrack?.id == "200001")
+        #expect(fmTrack?.durationMs == 226000)
+        #expect(fmTrack?.isVIP == false)
     }
 
     // MARK: - Home Page, Playlist Plaza, New Albums & Podcasts
 
-    func testParseHomePageBuildsTwoCollapsibleGroups() {
+    @Test func testParseHomePageBuildsTwoCollapsibleGroups() {
         let hotJSON = """
         {
           "code": 200,
@@ -81,7 +83,7 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
           ]
         }
         """
-        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog, kind: .tab(id: "home"))
+        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog(region: "CN"), kind: .tab(id: "home"))
         let page = NetEaseMusicParser.parseHomePage(
             hotPlaylistsData: Data(hotJSON.utf8),
             personalizedPlaylistsData: Data(personalizedJSON.utf8),
@@ -89,31 +91,31 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
             dailySongsData: nil,
             personalizedNewSongsData: Data(newSongsJSON.utf8),
             route: route,
-            scope: .catalog
+            scope: .catalog(region: "CN")
         )
 
-        XCTAssertEqual(page.title, "首页")
-        XCTAssertEqual(page.sections.first?.groupTitle, "热门推荐")
-        XCTAssertEqual(page.sections.first?.title, "全部")
-        XCTAssertEqual(page.sections.first?.items.first?.title, "粤语女声：永远心仪")
-        XCTAssertEqual(page.sections.first?.items.first?.subtitle, "125.0万次播放")
+        #expect(page.title == "首页")
+        #expect(page.sections.first?.groupTitle == "热门推荐")
+        #expect(page.sections.first?.title == "全部")
+        #expect(page.sections.first?.items.first?.title == "粤语女声：永远心仪")
+        #expect(page.sections.first?.items.first?.subtitle == "125.0万次播放")
         let personalSongs = page.sections.first(where: { $0.id == "netease_home_daily_songs" })
-        XCTAssertEqual(personalSongs?.groupTitle, "个性化推荐")
-        XCTAssertEqual(personalSongs?.items.first?.title, "新歌一号")
+        #expect(personalSongs?.groupTitle == "个性化推荐")
+        #expect(personalSongs?.items.first?.title == "新歌一号")
         let personalPlaylists = page.sections.first(where: { $0.id == "netease_home_daily_pl" })
-        XCTAssertEqual(personalPlaylists?.groupTitle, "个性化推荐")
-        XCTAssertEqual(personalPlaylists?.items.first?.title, "个性化华语精选")
+        #expect(personalPlaylists?.groupTitle == "个性化推荐")
+        #expect(personalPlaylists?.items.first?.title == "个性化华语精选")
     }
 
-    func testPlaylistPlazaNewAlbumsAndPodcastDefaults() {
+    @Test func testPlaylistPlazaNewAlbumsAndPodcastDefaults() {
         // 歌单页左侧首项为「全部歌单」
         let cats = NetEaseMusicParser.parsePlaylistCatalogue(Data())
-        XCTAssertEqual(cats.first?.displayTitle, "全部歌单")
-        XCTAssertNil(cats.first?.groupID)
+        #expect(cats.first?.displayTitle == "全部歌单")
+        #expect(cats.first?.groupID == nil)
 
         // 新碟默认首项为「热门新碟」
-        XCTAssertEqual(NetEaseMusicParser.newAlbumAreas.first?.code, "HOT")
-        XCTAssertEqual(NetEaseMusicParser.newAlbumAreas.first?.name, "热门新碟")
+        #expect(NetEaseMusicParser.newAlbumAreas.first?.code == "HOT")
+        #expect(NetEaseMusicParser.newAlbumAreas.first?.name == "热门新碟")
 
         // 播客页默认显示「推荐节目」且可解析为可播放曲目
         let programJSON = """
@@ -132,21 +134,21 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
           ]
         }
         """
-        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog, kind: .tab(id: "podcast"))
+        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog(region: "CN"), kind: .tab(id: "podcast"))
         let podcastPage = NetEaseMusicParser.buildPodcastPage(
             recommendedProgramsData: Data(programJSON.utf8),
             route: route,
-            scope: .catalog
+            scope: .catalog(region: "CN")
         )
-        XCTAssertEqual(podcastPage.title, "播客")
-        XCTAssertEqual(podcastPage.sections.first?.title, "推荐节目")
-        XCTAssertEqual(podcastPage.sections.first?.items.count, 1)
-        XCTAssertEqual(podcastPage.sections.first?.items.first?.track?.id, "90001")
+        #expect(podcastPage.title == "播客")
+        #expect(podcastPage.sections.first?.title == "推荐节目")
+        #expect(podcastPage.sections.first?.items.count == 1)
+        #expect(podcastPage.sections.first?.items.first?.track?.id == "90001")
     }
 
     // MARK: - Toplist & Playlist Detail Pagination
 
-    func testParseToplistCatalogSeparatesOfficialAndFeatured() {
+    @Test func testParseToplistCatalogSeparatesOfficialAndFeatured() {
         let json = """
         {
           "code": 200,
@@ -157,12 +159,12 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
         }
         """
         let entries = NetEaseMusicParser.parseToplistCatalog(Data(json.utf8))
-        XCTAssertEqual(entries.count, 2)
-        XCTAssertEqual(entries[0].groupTitle, "官方榜")
-        XCTAssertEqual(entries[1].groupTitle, "全球与精选榜")
+        #expect(entries.count == 2)
+        #expect(entries[0].groupTitle == "官方榜")
+        #expect(entries[1].groupTitle == "全球与精选榜")
     }
 
-    func testParsePlaylistDetailMetaExtractsAllTrackIDsForPagination() {
+    @Test func testParsePlaylistDetailMetaExtractsAllTrackIDsForPagination() {
         let json = """
         {
           "code": 200,
@@ -180,20 +182,20 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
         }
         """
         let meta = NetEaseMusicParser.parsePlaylistDetailMeta(Data(json.utf8))
-        XCTAssertEqual(meta.totalCount, 120)
-        XCTAssertEqual(meta.embeddedTracks.count, 1)
-        XCTAssertEqual(meta.allTrackIDs, ["11", "12", "13"])
+        #expect(meta.totalCount == 120)
+        #expect(meta.embeddedTracks.count == 1)
+        #expect(meta.allTrackIDs == ["11", "12", "13"])
     }
 
     // MARK: - Artist Filter, Detail & Search
 
-    func testArtistFilterParamsRoundTrip() {
+    @Test func testArtistFilterParamsRoundTrip() {
         let params = NetEaseMusicParser.ArtistFilterParams(area: 7, type: 1, initial: 65)
         let decoded = NetEaseMusicParser.ArtistFilterParams.decode(from: params.encodedParams)
-        XCTAssertEqual(decoded, params)
+        #expect(decoded == params)
     }
 
-    func testParseHotSearchAndSearchBundle() {
+    @Test func testParseHotSearchAndSearchBundle() {
         let hotJSON = """
         {
           "code": 200,
@@ -205,7 +207,7 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
         }
         """
         let hot = NetEaseMusicParser.parseHotSearchQueries(Data(hotJSON.utf8), limit: 5)
-        XCTAssertEqual(hot, ["周杰伦", "林俊杰"])
+        #expect(hot == ["周杰伦", "林俊杰"])
 
         let songsJSON = """
         {
@@ -228,7 +230,7 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
           }
         }
         """
-        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog, kind: .search(query: "周杰伦", filter: nil, scope: .catalog))
+        let route = BrowseRoute(providerID: .neteaseMusic, scope: .catalog(region: "CN"), kind: .search(query: "周杰伦", scope: nil))
         let page = NetEaseMusicParser.parseSearchBundle(
             songsData: Data(songsJSON.utf8),
             albumsData: nil,
@@ -237,12 +239,12 @@ final class NetEaseMusicPhase3Tests: XCTestCase {
             query: "周杰伦",
             limit: 30,
             route: route,
-            scope: .catalog
+            scope: .catalog(region: "CN")
         )
 
-        XCTAssertEqual(page.topResult?.card.title, "周杰伦")
-        XCTAssertEqual(page.sections.count, 3)
-        XCTAssertEqual(page.sections[0].items.count, 1)
-        XCTAssertEqual(page.sections[0].nextCursor?.opaqueToken, "netease_search:1:1:周杰伦")
+        #expect(page.topResult?.card.title == "周杰伦")
+        #expect(page.sections.count == 3)
+        #expect(page.sections[0].items.count == 1)
+        #expect(page.sections[0].nextCursor?.opaqueToken == "netease_search:1:1:周杰伦")
     }
 }
