@@ -31,6 +31,32 @@ open class MultiPlatformAuthWindow: NSPanel {
 
     open override var canBecomeKey: Bool { true }
     open override var canBecomeMain: Bool { true }
+
+    open override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+                switch key {
+                case "v":
+                    if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
+                case "c":
+                    if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
+                case "x":
+                    if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
+                case "a":
+                    if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
+                case "z":
+                    if NSApp.sendAction(Selector(("undo:")), to: nil, from: self) { return true }
+                default:
+                    break
+                }
+            } else if flags == [.command, .shift],
+                      event.charactersIgnoringModifiers?.lowercased() == "z" {
+                if NSApp.sendAction(Selector(("redo:")), to: nil, from: self) { return true }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 // MARK: - MultiPlatformAccountWindowController
@@ -48,18 +74,22 @@ open class MultiPlatformAccountWindowController: NSWindowController {
     private let qqMusicWebLoginController: QQMusicWebLoginController?
     private let neteaseMusicSessionCoordinator: SessionCoordinator?
     private let neteaseMusicWebLoginController: NetEaseMusicWebLoginController?
+    private let spotifySessionCoordinator: SessionCoordinator?
+    private let spotifyOAuthController: SpotifyOAuthController?
 
     private var appleSnapshotTask: Task<Void, Never>?
     private var youtubeSnapshotTask: Task<Void, Never>?
     private var qqMusicSnapshotTask: Task<Void, Never>?
     private var neteaseMusicSnapshotTask: Task<Void, Never>?
+    private var spotifySnapshotTask: Task<Void, Never>?
     private var registrySnapshotTask: Task<Void, Never>?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic, .neteaseMusic]
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic, .neteaseMusic, .spotify]
     private var latestSnapshots: [ProviderID: SessionSnapshot] = [:]
     private var appleCurrentSnapshot: SessionSnapshot = .initial
     private var youtubeCurrentSnapshot: SessionSnapshot = .initial
     private var qqMusicCurrentSnapshot: SessionSnapshot = .initial
     private var neteaseMusicCurrentSnapshot: SessionSnapshot = .initial
+    private var spotifyCurrentSnapshot: SessionSnapshot = .initial
     private var loginHandlers: [ProviderID: () -> Void] = [:]
 
     public var onNetEaseQualityChanged: ((NetEaseAudioQuality) -> Void)?
@@ -73,7 +103,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         qqMusicSessionCoordinator: SessionCoordinator? = nil,
         qqMusicWebLoginController: QQMusicWebLoginController? = nil,
         neteaseMusicSessionCoordinator: SessionCoordinator? = nil,
-        neteaseMusicWebLoginController: NetEaseMusicWebLoginController? = nil
+        neteaseMusicWebLoginController: NetEaseMusicWebLoginController? = nil,
+        spotifySessionCoordinator: SessionCoordinator? = nil,
+        spotifyOAuthController: SpotifyOAuthController? = nil
     ) {
         self.registry = registry
         self.appleMusicSessionCoordinator = appleMusicSessionCoordinator
@@ -84,6 +116,8 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         self.qqMusicWebLoginController = qqMusicWebLoginController
         self.neteaseMusicSessionCoordinator = neteaseMusicSessionCoordinator
         self.neteaseMusicWebLoginController = neteaseMusicWebLoginController
+        self.spotifySessionCoordinator = spotifySessionCoordinator
+        self.spotifyOAuthController = spotifyOAuthController
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
         let rect = NSRect(
@@ -115,6 +149,11 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 self?.handleStartNetEaseMusicLogin()
             }
         }
+        if spotifyOAuthController != nil {
+            loginHandlers[.spotify] = { [weak self] in
+                self?.handleStartSpotifyLogin()
+            }
+        }
 
         wireCallbacks()
         listenToSessionChanges()
@@ -123,6 +162,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         refreshYouTubeMusicView()
         refreshQQMusicView()
         refreshNetEaseMusicView()
+        refreshSpotifyView()
     }
 
     public required init?(coder: NSCoder) {
@@ -134,6 +174,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         youtubeSnapshotTask?.cancel()
         qqMusicSnapshotTask?.cancel()
         neteaseMusicSnapshotTask?.cancel()
+        spotifySnapshotTask?.cancel()
         registrySnapshotTask?.cancel()
     }
 
@@ -358,6 +399,42 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         neteaseBody.onQualityChanged = { [weak self] quality in
             self?.onNetEaseQualityChanged?(quality)
         }
+
+        // Spotify callbacks
+        let spotifyBody = accountCenterView.spotifyBodyView
+        spotifyBody.onSaveClientIDClicked = { [weak self] clientID in
+            self?.spotifyOAuthController?.saveClientID(clientID)
+        }
+        spotifyBody.onLoginClicked = { [weak self] in
+            self?.handleStartSpotifyLogin()
+        }
+        spotifyBody.onSignOutClicked = { [weak self] in
+            guard let self, let coord = self.spotifySessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .userSignOut)
+                self.refreshSpotifyView()
+            }
+        }
+        spotifyBody.onReverifyClicked = { [weak self] in
+            guard let self, let coord = self.spotifySessionCoordinator else { return }
+            Task {
+                await coord.restoreFromStorage()
+                self.refreshSpotifyView()
+            }
+        }
+        spotifyBody.onResetSessionClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                if let coord = self.spotifySessionCoordinator {
+                    await coord.invalidate(reason: .userSignOut)
+                }
+                await self.spotifyOAuthController?.clearAllData()
+                self.refreshSpotifyView()
+            }
+        }
+        spotifyOAuthController?.onStatusMessage = { [weak self] msg, isError in
+            self?.accountCenterView.spotifyBodyView.setFeedback(msg, isError: isError)
+        }
     }
 
     private func handleStartAppleMusicLogin() {
@@ -395,6 +472,24 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         }
     }
 
+    private func handleStartSpotifyLogin() {
+        guard let controller = spotifyOAuthController else {
+            self.accountCenterView.spotifyBodyView.setFeedback("Spotify 登录控制器未初始化，请重启应用", isError: true)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await controller.startLogin()
+            } catch {
+                self.accountCenterView.spotifyBodyView.setFeedback(error.localizedDescription, isError: true)
+                if controller.currentClientID().isEmpty {
+                    self.accountCenterView.spotifyBodyView.focusClientIDField()
+                }
+            }
+        }
+    }
+
     private func listenToSessionChanges() {
         // Query registered production platforms & existing snapshots
         Task { @MainActor [weak self] in
@@ -420,6 +515,10 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             if let neteaseSnap = all[.neteaseMusic] {
                 self.neteaseMusicCurrentSnapshot = neteaseSnap
                 self.refreshNetEaseMusicView()
+            }
+            if let spotifySnap = all[.spotify] {
+                self.spotifyCurrentSnapshot = spotifySnap
+                self.refreshSpotifyView()
             }
             self.syncAllTabStates()
         }
@@ -510,6 +609,21 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             }
         }
 
+        // Spotify session stream
+        if let spotifyCoord = spotifySessionCoordinator {
+            spotifySnapshotTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let stream = await spotifyCoord.snapshots()
+                for await snap in stream {
+                    guard !Task.isCancelled else { break }
+                    self.spotifyCurrentSnapshot = snap
+                    self.latestSnapshots[.spotify] = snap
+                    self.refreshSpotifyView()
+                    self.syncAllTabStates()
+                }
+            }
+        }
+
         // Generic registry stream for any future implemented platforms
         registrySnapshotTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -529,6 +643,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 } else if pid == .neteaseMusic {
                     self.neteaseMusicCurrentSnapshot = snap
                     self.refreshNetEaseMusicView()
+                } else if pid == .spotify {
+                    self.spotifyCurrentSnapshot = snap
+                    self.refreshSpotifyView()
                 }
                 self.syncAllTabStates()
             }
@@ -536,7 +653,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
     }
 
     private func syncAllTabStates() {
-        for pid in ProviderID.canonicalMusicPlatforms {
+        for pid in ProviderID.visibleMusicPlatforms {
             let isImpl = implementedPlatforms.contains(pid)
             let state = latestSnapshots[pid]?.sessionState ?? .signedOut
             accountCenterView.updateTabState(
@@ -588,6 +705,10 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         accountCenterView.neteaseMusicBodyView.setSelectedQuality(NetEaseAudioQuality.persisted)
     }
 
+    public func refreshSpotifyView() {
+        accountCenterView.spotifyBodyView.updateState(snapshot: spotifyCurrentSnapshot)
+    }
+
     // MARK: - Public Presentation API
 
     public func presentAccountCenter(selecting providerID: ProviderID? = nil, autoStartLogin: Bool = false) {
@@ -599,6 +720,8 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         refreshYouTubeMusicView()
         refreshQQMusicView()
         refreshNetEaseMusicView()
+        refreshSpotifyView()
+        NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
 
         if autoStartLogin, let target = providerID {

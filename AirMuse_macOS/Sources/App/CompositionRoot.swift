@@ -46,6 +46,12 @@ public final class CompositionRoot {
     public let neteaseMusicProvider: NetEaseMusicProvider
     public let neteaseMusicLyricsProvider: NetEaseMusicLyricsProvider
     public let neteaseMusicEngine: NetEaseMusicNativeEngine
+    public let spotifyWebRuntime: SpotifyWebRuntime
+    public let spotifyWebEngine: SpotifyWebEngine
+    public let spotifySessionCoordinator: SessionCoordinator
+    public let spotifyOAuthController: SpotifyOAuthController
+    public let spotifyWebClient: SpotifyWebClient
+    public let spotifyProvider: SpotifyProvider
     public let providerRegistry: ProviderSessionRegistry
     public let engineRouter: EngineRouter
 
@@ -258,7 +264,54 @@ public final class CompositionRoot {
             ) { neteaseEngine }
         }
 
-        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory, qqFactory, neteaseFactory])
+        // Isolated persistent Spotify session (OAuth 2.0 PKCE + Web Playback SDK)
+        let spotifyDataStore = WKWebsiteDataStore(forIdentifier: SpotifyAuthConfig.dataStoreIdentifier)
+        final class SpotifyOAuthRef: @unchecked Sendable { var controller: SpotifyOAuthController? }
+        let spotifyOAuthRef = SpotifyOAuthRef()
+        let spotifyTokenProvider: @Sendable () async -> String? = {
+            await spotifyOAuthRef.controller?.validAccessToken()
+        }
+        let spotifyRuntime = SpotifyWebRuntime(dataStore: spotifyDataStore, tokenProvider: spotifyTokenProvider)
+        self.spotifyWebRuntime = spotifyRuntime
+        let spotifyClient = SpotifyWebClient(transport: transport, tokenProvider: spotifyTokenProvider)
+        self.spotifyWebClient = spotifyClient
+        let spotifyEngine = SpotifyWebEngine(runtime: spotifyRuntime, webClient: spotifyClient, tokenProvider: spotifyTokenProvider)
+        self.spotifyWebEngine = spotifyEngine
+
+        let spotifyAuthBackend = SpotifyAuthBackend(transport: transport)
+        let spotifyCoordinator = SessionCoordinator(
+            providerID: ProviderID.spotify.rawValue,
+            vault: vault,
+            backend: spotifyAuthBackend,
+            clock: clock,
+            onEngineIsolate: {
+                await spotifyEngine.isolateAndReset()
+            },
+            onClearWebSessionData: {
+                await { @MainActor in
+                    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                    let records = await spotifyDataStore.dataRecords(ofTypes: types)
+                    await spotifyDataStore.removeData(ofTypes: types, for: records)
+                }()
+            }
+        )
+        self.spotifySessionCoordinator = spotifyCoordinator
+        let spotifyOAuth = SpotifyOAuthController(
+            dataStore: spotifyDataStore,
+            sessionCoordinator: spotifyCoordinator,
+            vault: vault,
+            transport: transport
+        )
+        spotifyOAuthRef.controller = spotifyOAuth
+        self.spotifyOAuthController = spotifyOAuth
+        let spotifyProv = SpotifyProvider(sessionCoordinator: spotifyCoordinator)
+        self.spotifyProvider = spotifyProv
+
+        let spotifyFactory = SpotifyAdapterFactory {
+            SpotifyAdapter(provider: spotifyProv, webClient: spotifyClient) { spotifyEngine }
+        }
+
+        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory, qqFactory, neteaseFactory, spotifyFactory])
         self.providerRegistry = registry
         let router = EngineRouter(registry: registry)
         self.engineRouter = router

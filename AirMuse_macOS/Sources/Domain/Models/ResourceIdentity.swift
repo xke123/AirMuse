@@ -39,6 +39,15 @@ public struct ProviderID: RawRepresentable, Hashable, Codable, Sendable, Express
         .neteaseMusic
     ]
 
+    /// Platforms currently surfaced in UI entry points (bottom glass bar & Account Center).
+    /// Spotify is temporarily hidden until a Premium developer account is used.
+    public static let visibleMusicPlatforms: [ProviderID] = [
+        .appleMusic,
+        .youtubeMusic,
+        .qqMusic,
+        .neteaseMusic
+    ]
+
     public var displayName: String {
         switch self {
         case .appleMusic:   "Apple Music"

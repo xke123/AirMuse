@@ -37,7 +37,7 @@ public final class AppLifecycleCoordinator {
     private var stageController: UnifiedStageController?
     private var logWindowController: LogWindowController?
     private var multiPlatformAccountController: MultiPlatformAccountWindowController?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic, .neteaseMusic]
+    private var implementedPlatforms: Set<ProviderID> = Set(ProviderID.visibleMusicPlatforms)
 
     // Tasks & Observers
     private var launchSequenceTask: Task<Void, Never>?
@@ -46,6 +46,7 @@ public final class AppLifecycleCoordinator {
     private var youtubeSessionSyncTask: Task<Void, Never>?
     private var qqMusicSessionSyncTask: Task<Void, Never>?
     private var neteaseSessionSyncTask: Task<Void, Never>?
+    private var spotifySessionSyncTask: Task<Void, Never>?
     private var lyricsStreamTask: Task<Void, Never>?
     private var lyricsSyncTask: Task<Void, Never>?
     private var nowPlayingSyncTask: Task<Void, Never>?
@@ -96,7 +97,9 @@ public final class AppLifecycleCoordinator {
             qqMusicSessionCoordinator: root.qqMusicSessionCoordinator,
             qqMusicWebLoginController: root.qqMusicWebLoginController,
             neteaseMusicSessionCoordinator: root.neteaseMusicSessionCoordinator,
-            neteaseMusicWebLoginController: root.neteaseMusicWebLoginController
+            neteaseMusicWebLoginController: root.neteaseMusicWebLoginController,
+            spotifySessionCoordinator: root.spotifySessionCoordinator,
+            spotifyOAuthController: root.spotifyOAuthController
         )
         let visualizerView = VisualizerModuleView(frame: .zero)
         let lyricsView = LyricsModuleView(frame: .zero)
@@ -120,11 +123,12 @@ public final class AppLifecycleCoordinator {
         Task { @MainActor [weak self, weak playerCtrl] in
             guard let self, let playerCtrl else { return }
             let descriptors = await self.root.providerRegistry.registeredDescriptors(includeNonProduction: false)
-            let implSet = Set(descriptors.map(\.providerID))
+            let visibleSet = Set(ProviderID.visibleMusicPlatforms)
+            let implSet = Set(descriptors.map(\.providerID)).intersection(visibleSet)
             if !implSet.isEmpty {
                 self.implementedPlatforms = implSet
                 let browsing = await self.root.providerRegistry.browsingProviderID ?? .appleMusic
-                let selected = implSet.contains(browsing) ? browsing : (implSet.first ?? .appleMusic)
+                let selected = implSet.contains(browsing) ? browsing : .appleMusic
                 playerCtrl.updatePlatformStates(implemented: implSet, selected: selected)
             }
         }
@@ -148,10 +152,11 @@ public final class AppLifecycleCoordinator {
             message: "[启动计时 +\(Int((ProcessInfo.processInfo.systemUptime - launchT0) * 1000))ms] 主界面已可交互"
         )
 
-        // Attach WebKit keep-alive views without blocking main UI (YTM & QQ Music allocate lazily on first play)
+        // Attach WebKit keep-alive views without blocking main UI (YTM, QQ Music & Spotify allocate lazily on first play)
         root.webRuntime.attach(to: playerCtrl.playerSlotView)
         root.youtubeMusicWebRuntime.attach(to: playerCtrl.playerSlotView)
         root.qqMusicWebRuntime.attach(to: playerCtrl.playerSlotView)
+        root.spotifyWebRuntime.attach(to: playerCtrl.playerSlotView)
 
         // Parallel background warmup: skin decoding (off-MainActor), session restore, core services
         sessionRestoreTask = Task { @MainActor [weak self] in
@@ -161,7 +166,8 @@ public final class AppLifecycleCoordinator {
             async let ytmRestore: Void = self.root.youtubeMusicSessionCoordinator.restoreFromStorage()
             async let qqRestore: Void = self.root.qqMusicSessionCoordinator.restoreFromStorage()
             async let neteaseRestore: Void = self.root.neteaseMusicSessionCoordinator.restoreFromStorage()
-            _ = await (amRestore, ytmRestore, qqRestore, neteaseRestore)
+            async let spotifyRestore: Void = self.root.spotifySessionCoordinator.restoreFromStorage()
+            _ = await (amRestore, ytmRestore, qqRestore, neteaseRestore, spotifyRestore)
             AppSignpost.shared.endInterval("SessionRestore", sp)
         }
 
@@ -220,6 +226,7 @@ public final class AppLifecycleCoordinator {
         youtubeSessionSyncTask?.cancel()
         qqMusicSessionSyncTask?.cancel()
         neteaseSessionSyncTask?.cancel()
+        spotifySessionSyncTask?.cancel()
         lyricsStreamTask?.cancel()
         lyricsSyncTask?.cancel()
         nowPlayingSyncTask?.cancel()
@@ -239,6 +246,7 @@ public final class AppLifecycleCoordinator {
         let ytmEngine = root.youtubeMusicWebEngine
         let qqEngine = root.qqMusicWebEngine
         let neteaseEngine = root.neteaseMusicEngine
+        let spotifyEngine = root.spotifyWebEngine
         let cacheStore = root.sqlCacheStore
         let lyricsRepo = lyricsRepository
         Task {
@@ -247,6 +255,7 @@ public final class AppLifecycleCoordinator {
             await ytmEngine.isolateAndReset()
             await qqEngine.isolateAndReset()
             await neteaseEngine.isolateAndReset()
+            await spotifyEngine.isolateAndReset()
             await cacheStore.close()
             await lyricsRepo.close()
         }
@@ -296,6 +305,15 @@ public final class AppLifecycleCoordinator {
                 guard !Task.isCancelled else { break }
                 await self.coordinator.updateProviderSession(snap.context, for: .neteaseMusic)
                 await self.root.providerRegistry.publishSessionSnapshot(snap, for: .neteaseMusic)
+            }
+        }
+        spotifySessionSyncTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await self.root.spotifySessionCoordinator.snapshots()
+            for await snap in stream {
+                guard !Task.isCancelled else { break }
+                await self.coordinator.updateProviderSession(snap.context, for: .spotify)
+                await self.root.providerRegistry.publishSessionSnapshot(snap, for: .spotify)
             }
         }
         sessionSyncTask = Task { [weak self] in

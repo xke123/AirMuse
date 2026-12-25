@@ -316,6 +316,7 @@ public final class MultiPlatformAccountView: GlassPanel {
     public let youtubeMusicBodyView = YouTubeMusicAccountContentView()
     public let qqMusicBodyView = QQMusicAccountContentView()
     public let neteaseMusicBodyView = NetEaseMusicAccountContentView()
+    public let spotifyBodyView = SpotifyAccountContentView()
     private let placeholderView = UnimplementedPlatformPlaceholderView()
 
     public override init(frame frameRect: NSRect) {
@@ -353,7 +354,7 @@ public final class MultiPlatformAccountView: GlassPanel {
         tabStripContainer.wantsLayer = true
         contentView.addSubview(tabStripContainer)
 
-        for pid in ProviderID.canonicalMusicPlatforms {
+        for pid in ProviderID.visibleMusicPlatforms {
             let item = PlatformTabItemView(providerID: pid)
             let initialState = PlatformAccountTabState(
                 providerID: pid,
@@ -381,6 +382,8 @@ public final class MultiPlatformAccountView: GlassPanel {
         contentView.addSubview(qqMusicBodyView)
         neteaseMusicBodyView.isHidden = true
         contentView.addSubview(neteaseMusicBodyView)
+        spotifyBodyView.isHidden = true
+        contentView.addSubview(spotifyBodyView)
         placeholderView.isHidden = true
         contentView.addSubview(placeholderView)
 
@@ -400,7 +403,7 @@ public final class MultiPlatformAccountView: GlassPanel {
 
     public func selectTab(_ providerID: ProviderID) {
         selectedProviderID = providerID
-        for pid in ProviderID.canonicalMusicPlatforms {
+        for pid in ProviderID.visibleMusicPlatforms {
             if let state = tabStates[pid] {
                 tabItems[pid]?.update(state: state, selected: pid == selectedProviderID)
             }
@@ -426,12 +429,14 @@ public final class MultiPlatformAccountView: GlassPanel {
         let isYouTubeMusic = (selectedProviderID == .youtubeMusic)
         let isQQMusic = (selectedProviderID == .qqMusic)
         let isNetEaseMusic = (selectedProviderID == .neteaseMusic)
+        let isSpotify = (selectedProviderID == .spotify)
         appleMusicBodyView.isHidden = !isAppleMusic
         youtubeMusicBodyView.isHidden = !isYouTubeMusic
         qqMusicBodyView.isHidden = !isQQMusic
         neteaseMusicBodyView.isHidden = !isNetEaseMusic
-        placeholderView.isHidden = isAppleMusic || isYouTubeMusic || isQQMusic || isNetEaseMusic
-        if !isAppleMusic && !isYouTubeMusic && !isQQMusic && !isNetEaseMusic {
+        spotifyBodyView.isHidden = !isSpotify
+        placeholderView.isHidden = isAppleMusic || isYouTubeMusic || isQQMusic || isNetEaseMusic || isSpotify
+        if !isAppleMusic && !isYouTubeMusic && !isQQMusic && !isNetEaseMusic && !isSpotify {
             placeholderView.configure(for: selectedProviderID)
         }
     }
@@ -475,10 +480,10 @@ public final class MultiPlatformAccountView: GlassPanel {
         let stripW = max(120, cBounds.width - tabPadX * 2)
         tabStripContainer.frame = NSRect(x: tabPadX, y: tabTopY, width: stripW, height: tabH)
 
-        let count = ProviderID.canonicalMusicPlatforms.count
+        let count = ProviderID.visibleMusicPlatforms.count
         let gap: CGFloat = 6
         let itemW = floor((stripW - gap * CGFloat(count - 1)) / CGFloat(count))
-        for (idx, pid) in ProviderID.canonicalMusicPlatforms.enumerated() {
+        for (idx, pid) in ProviderID.visibleMusicPlatforms.enumerated() {
             let x = CGFloat(idx) * (itemW + gap)
             let actualW = (idx == count - 1) ? max(itemW, stripW - x) : itemW
             tabItems[pid]?.frame = NSRect(x: x, y: 0, width: actualW, height: tabH)
@@ -493,6 +498,7 @@ public final class MultiPlatformAccountView: GlassPanel {
         youtubeMusicBodyView.frame = bodyFrame
         qqMusicBodyView.frame = bodyFrame
         neteaseMusicBodyView.frame = bodyFrame
+        spotifyBodyView.frame = bodyFrame
         placeholderView.frame = bodyFrame
     }
 }

@@ -822,7 +822,7 @@ open class PlayerView: GlassSurface {
 
     public var currentPlatform: Int = 0 {
         didSet {
-            let platforms = ProviderID.canonicalMusicPlatforms
+            let platforms = ProviderID.visibleMusicPlatforms
             if currentPlatform >= 0 && currentPlatform < platforms.count {
                 selectedPlatform = platforms[currentPlatform]
             }
@@ -874,7 +874,7 @@ open class PlayerView: GlassSurface {
     private let quitButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
 
     // Panel & Source buttons (Bottom Glass Bar)
-    private let platformButtons: [(providerID: ProviderID, button: GlassButton)] = ProviderID.canonicalMusicPlatforms.map { pid in
+    private let platformButtons: [(providerID: ProviderID, button: GlassButton)] = ProviderID.visibleMusicPlatforms.map { pid in
         (pid, GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar))
     }
     private let libraryButton = GlassButton(image: nil, size: CGSize(width: 13, height: 13), buttonStyle: .glassBar)
@@ -1060,7 +1060,7 @@ open class PlayerView: GlassSurface {
             btn.onClick = { [weak self] in
                 guard let self, self.implementedPlatforms.contains(pid) else { return }
                 self.selectedPlatform = pid
-                if let idx = ProviderID.canonicalMusicPlatforms.firstIndex(of: pid) {
+                if let idx = ProviderID.visibleMusicPlatforms.firstIndex(of: pid) {
                     self.currentPlatform = idx
                 }
                 self.updatePlatformButtonStates()
@@ -1155,7 +1155,7 @@ open class PlayerView: GlassSurface {
     public func updatePlatformStates(implemented: Set<ProviderID>, selected: ProviderID) {
         self.implementedPlatforms = implemented
         self.selectedPlatform = selected
-        if let idx = ProviderID.canonicalMusicPlatforms.firstIndex(of: selected) {
+        if let idx = ProviderID.visibleMusicPlatforms.firstIndex(of: selected) {
             self.currentPlatform = idx
         }
         updatePlatformButtonStates()
