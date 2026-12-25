@@ -40,6 +40,12 @@ public final class CompositionRoot {
     public let qqMusicSessionCoordinator: SessionCoordinator
     public let qqMusicWebLoginController: QQMusicWebLoginController
     public let qqMusicProvider: QQMusicProvider
+    public let neteaseMusicSessionCoordinator: SessionCoordinator
+    public let neteaseMusicWebLoginController: NetEaseMusicWebLoginController
+    public let neteaseMusicWebClient: NetEaseMusicWebClient
+    public let neteaseMusicProvider: NetEaseMusicProvider
+    public let neteaseMusicLyricsProvider: NetEaseMusicLyricsProvider
+    public let neteaseMusicEngine: NetEaseMusicNativeEngine
     public let providerRegistry: ProviderSessionRegistry
     public let engineRouter: EngineRouter
 
@@ -199,7 +205,60 @@ public final class CompositionRoot {
             QQMusicAdapter(provider: qqProvider, webClient: qqWebClient) { qqEngine }
         }
 
-        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory, qqFactory])
+        // Isolated persistent NetEase Cloud Music session, native AVPlayer engine & direct lyrics
+        let neteaseDataStore = WKWebsiteDataStore(forIdentifier: NetEaseMusicCookieAuth.dataStoreIdentifier)
+        let neteasePlayerHost = NetEaseAVPlayerHost()
+        final class NetEaseEngineRef: @unchecked Sendable { var engine: NetEaseMusicNativeEngine? }
+        let neteaseEngineRef = NetEaseEngineRef()
+
+        let neteaseAuthBackend = NetEaseMusicAuthBackend(transport: transport)
+        let neteaseCoordinator = SessionCoordinator(
+            providerID: ProviderID.neteaseMusic.rawValue,
+            vault: vault,
+            backend: neteaseAuthBackend,
+            clock: clock,
+            onEngineIsolate: {
+                await neteaseEngineRef.engine?.isolateAndReset()
+            },
+            onClearWebSessionData: {
+                await { @MainActor in
+                    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+                    let records = await neteaseDataStore.dataRecords(ofTypes: types)
+                    await neteaseDataStore.removeData(ofTypes: types, for: records)
+                }()
+            }
+        )
+        self.neteaseMusicSessionCoordinator = neteaseCoordinator
+        self.neteaseMusicWebLoginController = NetEaseMusicWebLoginController(
+            dataStore: neteaseDataStore,
+            sessionCoordinator: neteaseCoordinator
+        )
+        let neteaseWebClient = NetEaseMusicWebClient(transport: transport) {
+            guard let ctx = await neteaseCoordinator.snapshot.context,
+                  let rec = try? await vault.load(providerID: ctx.providerID, accountID: ctx.accountID, kind: .user),
+                  !rec.value.isEmpty else {
+                return nil
+            }
+            return rec.value
+        }
+        self.neteaseMusicWebClient = neteaseWebClient
+        let neteaseEngine = NetEaseMusicNativeEngine(webClient: neteaseWebClient, playerHost: neteasePlayerHost)
+        neteaseEngineRef.engine = neteaseEngine
+        self.neteaseMusicEngine = neteaseEngine
+        let neteaseLyrics = NetEaseMusicLyricsProvider(webClient: neteaseWebClient)
+        self.neteaseMusicLyricsProvider = neteaseLyrics
+        let neteaseProvider = NetEaseMusicProvider(sessionCoordinator: neteaseCoordinator)
+        self.neteaseMusicProvider = neteaseProvider
+
+        let neteaseFactory = NetEaseMusicAdapterFactory {
+            NetEaseMusicAdapter(
+                provider: neteaseProvider,
+                webClient: neteaseWebClient,
+                lyricsProvider: neteaseLyrics
+            ) { neteaseEngine }
+        }
+
+        let registry = ProviderSessionRegistry(initialFactories: [factory, ytmFactory, qqFactory, neteaseFactory])
         self.providerRegistry = registry
         let router = EngineRouter(registry: registry)
         self.engineRouter = router
@@ -211,6 +270,7 @@ public final class CompositionRoot {
         )
         Task {
             await self.lyricsRepository.register(provider: provider)
+            await self.lyricsRepository.register(provider: neteaseLyrics)
             await self.lyricsRepository.register(provider: PublicSyncedLyricsProvider())
         }
     }

@@ -315,6 +315,7 @@ public final class MultiPlatformAccountView: GlassPanel {
     public let appleMusicBodyView = AppleMusicAccountContentView()
     public let youtubeMusicBodyView = YouTubeMusicAccountContentView()
     public let qqMusicBodyView = QQMusicAccountContentView()
+    public let neteaseMusicBodyView = NetEaseMusicAccountContentView()
     private let placeholderView = UnimplementedPlatformPlaceholderView()
 
     public override init(frame frameRect: NSRect) {
@@ -378,6 +379,8 @@ public final class MultiPlatformAccountView: GlassPanel {
         contentView.addSubview(youtubeMusicBodyView)
         qqMusicBodyView.isHidden = true
         contentView.addSubview(qqMusicBodyView)
+        neteaseMusicBodyView.isHidden = true
+        contentView.addSubview(neteaseMusicBodyView)
         placeholderView.isHidden = true
         contentView.addSubview(placeholderView)
 
@@ -422,11 +425,13 @@ public final class MultiPlatformAccountView: GlassPanel {
         let isAppleMusic = (selectedProviderID == .appleMusic)
         let isYouTubeMusic = (selectedProviderID == .youtubeMusic)
         let isQQMusic = (selectedProviderID == .qqMusic)
+        let isNetEaseMusic = (selectedProviderID == .neteaseMusic)
         appleMusicBodyView.isHidden = !isAppleMusic
         youtubeMusicBodyView.isHidden = !isYouTubeMusic
         qqMusicBodyView.isHidden = !isQQMusic
-        placeholderView.isHidden = isAppleMusic || isYouTubeMusic || isQQMusic
-        if !isAppleMusic && !isYouTubeMusic && !isQQMusic {
+        neteaseMusicBodyView.isHidden = !isNetEaseMusic
+        placeholderView.isHidden = isAppleMusic || isYouTubeMusic || isQQMusic || isNetEaseMusic
+        if !isAppleMusic && !isYouTubeMusic && !isQQMusic && !isNetEaseMusic {
             placeholderView.configure(for: selectedProviderID)
         }
     }
@@ -487,6 +492,7 @@ public final class MultiPlatformAccountView: GlassPanel {
         appleMusicBodyView.frame = bodyFrame
         youtubeMusicBodyView.frame = bodyFrame
         qqMusicBodyView.frame = bodyFrame
+        neteaseMusicBodyView.frame = bodyFrame
         placeholderView.frame = bodyFrame
     }
 }

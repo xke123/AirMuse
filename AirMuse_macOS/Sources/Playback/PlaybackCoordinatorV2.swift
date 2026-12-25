@@ -127,6 +127,11 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     private var snapshotSaveTask: Task<Void, Never>?
     private var lastProgressSnapshotSaveNs: UInt64 = 0
     private var hasRestoredForScope: String?
+    private var onPrefetchNextTrack: (@Sendable (MusicTrack) async -> Void)?
+    private var onPlaybackNotice: (@Sendable (String) async -> Void)?
+    private var consecutiveAutoSkipCount: Int = 0
+    private let maxConsecutiveAutoSkips: Int = 5
+    private var prefetchedGeneration: UInt64 = 0
 
     private enum DesiredTransport: Equatable {
         case playing
@@ -147,6 +152,15 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         self.snapshotStore = snapshotStore
         self.randomizer = randomizer
         self.rngAdapter = RandomizerAdapter(source: randomizer)
+    }
+
+    /// Registers optional hooks for next-track URL prefetching and non-blocking user playback notices.
+    public func configureCallbacks(
+        onPrefetchNextTrack: (@Sendable (MusicTrack) async -> Void)? = nil,
+        onPlaybackNotice: (@Sendable (String) async -> Void)? = nil
+    ) {
+        self.onPrefetchNextTrack = onPrefetchNextTrack
+        self.onPlaybackNotice = onPlaybackNotice
     }
 
     // MARK: - Lifecycle & Session Invalidation (P0-01)
@@ -236,6 +250,8 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         needsPlayItemExecution = false
         needsTransportSync = false
         lastEndedOperationKey = nil
+        consecutiveAutoSkipCount = 0
+        prefetchedGeneration = 0
         actualStatus = .idle
         timeAnchor = .zero
         hasRestoredForScope = nil
@@ -534,6 +550,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
         pickRandomFirstWhenShuffling: Bool = false
     ) async throws {
         guard !entries.isEmpty else { return }
+        consecutiveAutoSkipCount = 0
         let safeIndex = min(max(0, startIndex), entries.count - 1)
         let selected = entries[safeIndex]
         let resolvedKind: PlayableKind = kind ?? .song
@@ -799,6 +816,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     }
 
     public func skipToNext() async throws {
+        consecutiveAutoSkipCount = 0
         if queueManager.owner == .remoteEngine {
             guard queueManager.capabilities.canSkipNext else {
                 AppLogger.shared.log(category: .queue, level: .warn, correlationID: queueCorrelationID, message: "拒绝下一首: 当前电台能力不支持跳过")
@@ -833,6 +851,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     }
 
     public func skipToPrevious() async throws {
+        consecutiveAutoSkipCount = 0
         if queueManager.owner == .remoteEngine {
             guard queueManager.capabilities.canSkipPrevious else {
                 AppLogger.shared.log(category: .queue, level: .warn, correlationID: queueCorrelationID, message: "拒绝上一首: 当前电台能力不支持回退")
@@ -862,6 +881,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     }
 
     public func retryPendingOrCurrent() async throws {
+        consecutiveAutoSkipCount = 0
         guard let entry = queueManager.activeTargetEntry else { return }
         let isStation = (queueManager.owner == .remoteEngine)
         let target = activeTargetResource ?? PlaybackTarget(
@@ -956,6 +976,7 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
     }
 
     public func playEntry(id: UUID, expectedQueueID: UUID? = nil) async throws {
+        consecutiveAutoSkipCount = 0
         try queueManager.validateEditContext(expectedQueueID: expectedQueueID)
         let result = try queueManager.playEntry(id: id)
         if let targetEntry = result.playbackTarget {
@@ -1503,9 +1524,6 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
             let currentPos = timeAnchor.interpolatedPositionMs(at: nowNs)
 
             if case .failed(let msg) = status {
-                actualStatus = .failed(msg)
-                queueManager.markPendingFailed()
-                timeAnchor = PlaybackTimeAnchor(positionMs: currentPos, durationMs: timeAnchor.durationMs, monotonicNs: nowNs, isPlaying: false)
                 AppLogger.shared.emit(
                     eventName: "playback.failed",
                     category: "PLAYBACK",
@@ -1521,30 +1539,66 @@ public actor PlaybackCoordinatorV2: DiagnosticSnapshotProvider {
                         )
                     }
                 )
+
+                if queueManager.owner == .localCoordinator,
+                   desiredTransport == .playing,
+                   !queueManager.upcomingEntries.isEmpty,
+                   consecutiveAutoSkipCount < maxConsecutiveAutoSkips {
+                    consecutiveAutoSkipCount += 1
+                    let failedTitle = desiredTrack?.title ?? "当前曲目"
+                    let notice = "已自动跳过不可播曲目「\(failedTitle)」"
+                    AppLogger.shared.log(category: .queue, level: .warn, correlationID: queueCorrelationID, message: "\(notice) (\(consecutiveAutoSkipCount)/\(maxConsecutiveAutoSkips)): \(msg)")
+                    if let onNotice = onPlaybackNotice {
+                        Task { await onNotice(notice) }
+                    }
+                    if case .play(let next, _) = queueManager.advanceNext(using: &rngAdapter) {
+                        let target = PlaybackTarget(
+                            kind: .song,
+                            providerResourceID: next.track.providerTrackID.isEmpty ? next.track.id : next.track.providerTrackID,
+                            providerID: ProviderID(rawValue: next.track.providerID),
+                            title: next.track.title
+                        )
+                        await initiatePlayback(for: next, target: target)
+                        return
+                    }
+                }
+
+                actualStatus = .failed(msg)
+                queueManager.markPendingFailed()
+                timeAnchor = PlaybackTimeAnchor(positionMs: currentPos, durationMs: timeAnchor.durationMs, monotonicNs: nowNs, isPlaying: false)
                 await publishToStore(includeQueue: true)
                 return
             }
 
             var queueChanged = false
-            if status == .playing,
-               let entryID = operationEntryMap[ctx.operationID],
-               queueManager.pendingReservationID == entryID {
-                queueManager.confirmEntry(entryID)
-                queueChanged = true
-                AppLogger.shared.emit(
-                    eventName: "playback.current.confirmed",
-                    category: "PLAYBACK",
-                    level: .info,
-                    outcome: .confirmed,
-                    source: DiagnosticSourceLocation(module: "Playback", component: "PlaybackCoordinatorV2", function: "handleEngineEvent"),
-                    payload: {
-                        DiagnosticEventPayload(
-                            context: DiagnosticContext(engineInstanceID: currentEngineID, playbackGeneration: activePlayGeneration, operationID: ctx.operationID, entryID: entryID),
-                            fields: ["evidence": .string("engine_state_playing")],
-                            message: "Engine confirmed playing state (not claiming physical audio)"
-                        )
+            if status == .playing {
+                consecutiveAutoSkipCount = 0
+                if let entryID = operationEntryMap[ctx.operationID],
+                   queueManager.pendingReservationID == entryID {
+                    queueManager.confirmEntry(entryID)
+                    queueChanged = true
+                    AppLogger.shared.emit(
+                        eventName: "playback.current.confirmed",
+                        category: "PLAYBACK",
+                        level: .info,
+                        outcome: .confirmed,
+                        source: DiagnosticSourceLocation(module: "Playback", component: "PlaybackCoordinatorV2", function: "handleEngineEvent"),
+                        payload: {
+                            DiagnosticEventPayload(
+                                context: DiagnosticContext(engineInstanceID: currentEngineID, playbackGeneration: activePlayGeneration, operationID: ctx.operationID, entryID: entryID),
+                                fields: ["evidence": .string("engine_state_playing")],
+                                message: "Engine confirmed playing state (not claiming physical audio)"
+                            )
+                        }
+                    )
+                }
+                if prefetchedGeneration != activePlayGeneration {
+                    prefetchedGeneration = activePlayGeneration
+                    if let nextTrack = queueManager.upcomingEntries.first?.track,
+                       let onPrefetch = onPrefetchNextTrack {
+                        Task { await onPrefetch(nextTrack) }
                     }
-                )
+                }
             }
 
             actualStatus = status

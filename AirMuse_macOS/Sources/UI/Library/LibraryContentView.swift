@@ -139,13 +139,23 @@ final class ItemBadgeView: NSView {
 final class VIPBadgeView: NSView {
     override var isFlipped: Bool { true }
 
+    enum Style {
+        case qqGreen
+        case neteaseRed
+        case neteaseRedOverlay
+    }
+
     static let badgeSize = NSSize(width: 28, height: 14)
+    static let coverBadgeSize = NSSize(width: 30, height: 16)
 
     private let label = NSTextField(labelWithString: "VIP")
+    private var style: Style
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect = .zero, style: Style = .qqGreen) {
+        self.style = style
+        let defaultSize = (style == .neteaseRedOverlay) ? Self.coverBadgeSize : Self.badgeSize
         let initialFrame = frameRect.size == .zero
-            ? NSRect(origin: frameRect.origin, size: Self.badgeSize)
+            ? NSRect(origin: frameRect.origin, size: defaultSize)
             : frameRect
         super.init(frame: initialFrame)
         setupBadge()
@@ -155,23 +165,47 @@ final class VIPBadgeView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func applyStyle(_ newStyle: Style) {
+        style = newStyle
+        updateStyleAppearance()
+    }
+
     private func setupBadge() {
         wantsLayer = true
         layer?.cornerRadius = 3.5
         layer?.masksToBounds = true
-        layer?.backgroundColor = NSColor(calibratedRed: 0.19, green: 0.76, blue: 0.49, alpha: 0.24).cgColor
-        layer?.borderColor = NSColor(calibratedRed: 0.22, green: 0.84, blue: 0.54, alpha: 0.90).cgColor
-        layer?.borderWidth = 1.0
 
-        label.font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
-        label.textColor = NSColor(calibratedRed: 0.26, green: 0.90, blue: 0.59, alpha: 1.0)
         label.alignment = .center
         label.isBordered = false
         label.drawsBackground = false
         label.lineBreakMode = .byClipping
         label.maximumNumberOfLines = 1
         addSubview(label)
+        updateStyleAppearance()
         layoutLabel()
+    }
+
+    private func updateStyleAppearance() {
+        switch style {
+        case .qqGreen:
+            layer?.backgroundColor = NSColor(calibratedRed: 0.19, green: 0.76, blue: 0.49, alpha: 0.24).cgColor
+            layer?.borderColor = NSColor(calibratedRed: 0.22, green: 0.84, blue: 0.54, alpha: 0.90).cgColor
+            layer?.borderWidth = 1.0
+            label.font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
+            label.textColor = NSColor(calibratedRed: 0.26, green: 0.90, blue: 0.59, alpha: 1.0)
+        case .neteaseRed:
+            layer?.backgroundColor = NSColor(calibratedRed: 0.90, green: 0.15, blue: 0.15, alpha: 0.24).cgColor
+            layer?.borderColor = NSColor(calibratedRed: 0.95, green: 0.24, blue: 0.24, alpha: 0.92).cgColor
+            layer?.borderWidth = 1.0
+            label.font = NSFont.systemFont(ofSize: 8.5, weight: .bold)
+            label.textColor = NSColor(calibratedRed: 1.0, green: 0.36, blue: 0.36, alpha: 1.0)
+        case .neteaseRedOverlay:
+            layer?.backgroundColor = NSColor(calibratedRed: 0.86, green: 0.12, blue: 0.12, alpha: 0.92).cgColor
+            layer?.borderColor = NSColor(white: 1.0, alpha: 0.22).cgColor
+            layer?.borderWidth = 0.5
+            label.font = NSFont.systemFont(ofSize: 9.0, weight: .bold)
+            label.textColor = NSColor(calibratedRed: 0.99, green: 0.99, blue: 0.99, alpha: 1.0)
+        }
     }
 
     private func layoutLabel() {
@@ -219,6 +253,7 @@ final class MediaCardRowView: NSView {
     private let durationLabel = NSTextField(labelWithString: "")
     private let vipBadge = VIPBadgeView()
     private var isVIPSong: Bool { item.type == .song && (item.track?.isVIP == true) }
+    private var isNetEaseProvider: Bool { (item.providerID ?? item.track?.providerID) == ProviderID.neteaseMusic.rawValue }
 
     init(item: MediaCardItem) {
         self.item = item
@@ -284,8 +319,13 @@ final class MediaCardRowView: NSView {
         durationLabel.alignment = .right
         addSubview(durationLabel)
 
+        vipBadge.applyStyle(isNetEaseProvider ? .neteaseRedOverlay : .qqGreen)
         vipBadge.isHidden = !isVIPSong
-        addSubview(vipBadge)
+        if isNetEaseProvider {
+            thumbWrap.addSubview(vipBadge)
+        } else {
+            addSubview(vipBadge)
+        }
     }
 
     override func layout() {
@@ -295,7 +335,8 @@ final class MediaCardRowView: NSView {
         artView.frame = NSRect(x: 0, y: 0, width: 57, height: 57)
 
         let durW: CGFloat = (item.duration?.isEmpty == false) ? 55 : 0
-        let vipW: CGFloat = isVIPSong ? VIPBadgeView.badgeSize.width : 0
+        let showTrailingVIP = isVIPSong && !isNetEaseProvider
+        let vipW: CGFloat = showTrailingVIP ? VIPBadgeView.badgeSize.width : 0
         let rightReserve = max(durW, vipW > 0 ? vipW + 6 : 0)
         let textW = max(10, w - 69 - rightReserve - 6)
 
@@ -303,7 +344,7 @@ final class MediaCardRowView: NSView {
         subtitleLabel.frame = NSRect(x: 69, y: 34, width: textW, height: 20)
 
         if durW > 0 {
-            let durY: CGFloat = isVIPSong ? 13 : 22
+            let durY: CGFloat = showTrailingVIP ? 13 : 22
             durationLabel.frame = NSRect(x: w - durW - 6, y: durY, width: durW, height: 20)
             durationLabel.isHidden = false
         } else {
@@ -311,8 +352,13 @@ final class MediaCardRowView: NSView {
         }
 
         if isVIPSong {
-            let bs = VIPBadgeView.badgeSize
-            vipBadge.frame = NSRect(x: w - bs.width - 6, y: bounds.height - bs.height - 8, width: bs.width, height: bs.height)
+            if isNetEaseProvider {
+                let bs = VIPBadgeView.badgeSize
+                vipBadge.frame = NSRect(x: 57 - bs.width - 3, y: 57 - bs.height - 3, width: bs.width, height: bs.height)
+            } else {
+                let bs = VIPBadgeView.badgeSize
+                vipBadge.frame = NSRect(x: w - bs.width - 6, y: bounds.height - bs.height - 8, width: bs.width, height: bs.height)
+            }
             vipBadge.isHidden = false
         } else {
             vipBadge.isHidden = true
@@ -425,6 +471,7 @@ final class MediaGridCardView: NSView {
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let vipBadge = VIPBadgeView()
     private var isVIPSong: Bool { item.type == .song && (item.track?.isVIP == true) }
+    private var isNetEaseProvider: Bool { (item.providerID ?? item.track?.providerID) == ProviderID.neteaseMusic.rawValue }
 
     init(item: MediaCardItem) {
         self.item = item
@@ -489,8 +536,13 @@ final class MediaGridCardView: NSView {
         subtitleLabel.lineBreakMode = .byTruncatingTail
         addSubview(subtitleLabel)
 
+        vipBadge.applyStyle(isNetEaseProvider ? .neteaseRedOverlay : .qqGreen)
         vipBadge.isHidden = !isVIPSong
-        addSubview(vipBadge)
+        if isNetEaseProvider {
+            thumbWrap.addSubview(vipBadge)
+        } else {
+            addSubview(vipBadge)
+        }
     }
 
     override func layout() {
@@ -504,7 +556,12 @@ final class MediaGridCardView: NSView {
 
         let textY = 6 + artSize + 4
         titleLabel.frame = NSRect(x: 6, y: textY, width: artSize, height: 20)
-        if isVIPSong {
+        if isVIPSong && isNetEaseProvider {
+            let bs = VIPBadgeView.coverBadgeSize
+            vipBadge.frame = NSRect(x: artSize - bs.width - 6, y: 6, width: bs.width, height: bs.height)
+            vipBadge.isHidden = false
+            subtitleLabel.frame = NSRect(x: 6, y: textY + 20, width: artSize, height: 18)
+        } else if isVIPSong {
             let bs = VIPBadgeView.badgeSize
             let subW = max(20, artSize - bs.width - 4)
             subtitleLabel.frame = NSRect(x: 6, y: textY + 20, width: subW, height: 18)
@@ -686,6 +743,7 @@ final class DetailTrackRowView: NSView {
         durLabel.alignment = .right
         addSubview(durLabel)
 
+        vipBadge.applyStyle(track.providerID == ProviderID.neteaseMusic.rawValue ? .neteaseRed : .qqGreen)
         vipBadge.isHidden = !isVIPSong
         addSubview(vipBadge)
     }

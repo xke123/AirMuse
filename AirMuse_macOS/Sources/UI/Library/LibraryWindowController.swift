@@ -143,8 +143,8 @@ open class LibraryWindowController: NSWindowController {
     private var searchTopResult: SearchTopResultModel?
     private var topResultQuery: String?
     private var isSearchSidebarShowingChips: Bool = false
-    private var qqHotSearchQueries: [String] = []
-    private var qqHotSearchTask: Task<Void, Never>?
+    private var hotSearchQueriesByProvider: [ProviderID: [String]] = [:]
+    private var hotSearchTask: Task<Void, Never>?
     private var currentLibraryScopeTitle: String = "资料库"
     private var artistStack: [MusicArtistDetail] = []
     private var activeArtistSectionIndex: Int = 0
@@ -245,7 +245,7 @@ open class LibraryWindowController: NSWindowController {
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
-        qqHotSearchTask?.cancel()
+        hotSearchTask?.cancel()
         detailLoadTask?.cancel()
         artistLoadTask?.cancel()
         subPageLoadTask?.cancel()
@@ -263,6 +263,10 @@ open class LibraryWindowController: NSWindowController {
             width: OriginalDesignTokens.BaseMetrics.libraryWindowWidth * scale,
             height: OriginalDesignTokens.BaseMetrics.libraryWindowHeight * scale
         )
+    }
+
+    public func showPlaybackFeedback(_ message: String) {
+        queueDockView.showFeedback(message)
     }
 
     private func setupPanelUI() {
@@ -409,7 +413,7 @@ open class LibraryWindowController: NSWindowController {
         let fullContentH = max(10, bounds.height - padding * 2)
         contentView.topContentInset = topBarH + padding
 
-        if (topBar.isSearchMode && !isSearchResultsActive) && !topBar.isArtistMode && currentBrowsingProviderID != .qqMusic {
+        if (topBar.isSearchMode && !isSearchResultsActive) && !topBar.isArtistMode && !isChineseStreamingPlatform(currentBrowsingProviderID) {
             sidebar.isHidden = true
             artistSidebarHeader.isHidden = true
             searchTopResultSidebar.isHidden = true
@@ -431,7 +435,7 @@ open class LibraryWindowController: NSWindowController {
             sidebar.isHidden = false
             sidebar.frame = NSRect(x: padding, y: sidebarY + headerH + headerGap, width: sidebarW, height: max(40, sidebarH - headerH - headerGap))
             contentView.frame = NSRect(x: sidebarW + padding * 2, y: padding, width: bounds.width - sidebarW - padding * 3, height: fullContentH)
-        } else if topBar.isSearchMode && isSearchResultsActive && currentBrowsingProviderID == .qqMusic && searchTopResult != nil {
+        } else if topBar.isSearchMode && isSearchResultsActive && isChineseStreamingPlatform(currentBrowsingProviderID) && searchTopResult != nil {
             let headerH = searchSingerHeader.preferredHeight(forWidth: sidebarW)
             let headerGap: CGFloat = 6
             artistSidebarHeader.isHidden = true
@@ -657,13 +661,13 @@ open class LibraryWindowController: NSWindowController {
             exitAllBrowseSubPages()
         }
         currentLibraryScopeTitle = Self.libraryScopeTitle(for: defaultBrowseTabs(for: providerID))
-        topBar.setSearchScopeVisible(providerID != .qqMusic)
-        topBar.autoSearchOnTyping = (providerID != .qqMusic)
+        topBar.setSearchScopeVisible(!isChineseStreamingPlatform(providerID))
+        topBar.autoSearchOnTyping = !isChineseStreamingPlatform(providerID)
         topBar.setSearchScopeTitles(
             catalog: providerID.displayName,
             library: currentLibraryScopeTitle
         )
-        searchHistoryExpand.updateHotSearches(providerID == .qqMusic ? qqHotSearchQueries : [])
+        searchHistoryExpand.updateHotSearches(isChineseStreamingPlatform(providerID) ? (hotSearchQueriesByProvider[providerID] ?? []) : [])
         activeTabIndex = 0
         activeCategoryIndex = 0
         loadedEditorialSections.removeAll()
@@ -722,6 +726,25 @@ open class LibraryWindowController: NSWindowController {
         tabs.first(where: { $0.id == "library" })?.title ?? "资料库"
     }
 
+    private func isChineseStreamingPlatform(_ providerID: ProviderID) -> Bool {
+        providerID == .qqMusic || providerID == .neteaseMusic
+    }
+
+    private func isChineseStreamingPlatform(_ rawProviderID: String) -> Bool {
+        rawProviderID == ProviderID.qqMusic.rawValue || rawProviderID == ProviderID.neteaseMusic.rawValue
+    }
+
+    private func artistAccentColor(for providerID: String) -> NSColor? {
+        switch providerID {
+        case ProviderID.qqMusic.rawValue:
+            return NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0)
+        case ProviderID.neteaseMusic.rawValue:
+            return NSColor(red: 0.90, green: 0.15, blue: 0.15, alpha: 1.0)
+        default:
+            return nil
+        }
+    }
+
     private func defaultBrowseTabs(for providerID: ProviderID) -> [BrowseTabDescriptor] {
         if providerID == .youtubeMusic {
             return [
@@ -736,6 +759,15 @@ open class LibraryWindowController: NSWindowController {
                 BrowseTabDescriptor(id: "discover", title: "新发现", symbolName: "safari"),
                 BrowseTabDescriptor(id: "playlists", title: "歌单", symbolName: "music.note.list"),
                 BrowseTabDescriptor(id: "radar", title: "雷达", symbolName: "dot.radiowaves.left.and.right"),
+                BrowseTabDescriptor(id: "mine", title: "我的", symbolName: "person.crop.circle")
+            ]
+        }
+        if providerID == .neteaseMusic {
+            return [
+                BrowseTabDescriptor(id: "home", title: "首页", symbolName: "house"),
+                BrowseTabDescriptor(id: "discover", title: "新发现", symbolName: "safari"),
+                BrowseTabDescriptor(id: "playlists", title: "歌单", symbolName: "music.note.list"),
+                BrowseTabDescriptor(id: "podcast", title: "播客", symbolName: "dot.radiowaves.left.and.right"),
                 BrowseTabDescriptor(id: "mine", title: "我的", symbolName: "person.crop.circle")
             ]
         }
@@ -766,12 +798,12 @@ open class LibraryWindowController: NSWindowController {
             default: return ("home", false)
             }
         }
-        if providerID == .qqMusic {
+        if isChineseStreamingPlatform(providerID) {
             switch tabIndex {
             case 0: return ("home", false)
             case 1: return ("discover", false)
             case 2: return ("playlists", false)
-            case 3: return ("radar", false)
+            case 3: return (providerID == .neteaseMusic ? "podcast" : "radar", false)
             case 4: return ("mine", true)
             default: return ("home", false)
             }
@@ -950,8 +982,8 @@ open class LibraryWindowController: NSWindowController {
         }
 
         topBar.onSearchFieldEmpty = { [weak self] in
-            guard let self, self.currentBrowsingProviderID == .qqMusic else { return }
-            self.searchHistoryExpand.updateHotSearches(self.qqHotSearchQueries)
+            guard let self, self.isChineseStreamingPlatform(self.currentBrowsingProviderID) else { return }
+            self.searchHistoryExpand.updateHotSearches(self.hotSearchQueriesByProvider[self.currentBrowsingProviderID] ?? [])
             self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
             self.layoutViews()
             self.searchHistoryExpand.setExpanded(self.searchHistoryExpand.hasContent)
@@ -1320,7 +1352,7 @@ open class LibraryWindowController: NSWindowController {
         loadCurrentCategory()
 
         // Asynchronously load remote dynamic categories only when no chip override is active
-        if selectedChipByTab[tabIndex] == nil && currentBrowsingProviderID != .qqMusic {
+        if selectedChipByTab[tabIndex] == nil && !isChineseStreamingPlatform(currentBrowsingProviderID) {
             if tabIndex == 0 {
                 loadDynamicHomeSidebar()
             } else if tabIndex == 1 || tabIndex == 2 {
@@ -1513,11 +1545,11 @@ open class LibraryWindowController: NSWindowController {
     }
 
     private func categoriesForTab(_ tabIndex: Int) -> [SidebarCategory] {
-        if currentBrowsingProviderID == .qqMusic {
+        if isChineseStreamingPlatform(currentBrowsingProviderID) {
             if let dynamic = loadedEditorialSections[tabIndex], !dynamic.isEmpty {
                 if !(sidebarFilterMenusByTab[tabIndex] ?? []).isEmpty,
                    dynamic.count == 1,
-                   dynamic[0].id == "qq_artists_hot" {
+                   (dynamic[0].id == "qq_artists_hot" || dynamic[0].id == "netease_artists_hot") {
                     return [SidebarCategory(id: dynamic[0].id, title: "热门歌手")]
                 }
                 return dynamic.map { cat in
@@ -1528,6 +1560,38 @@ open class LibraryWindowController: NSWindowController {
                         groupID: cat.groupID,
                         groupTitle: cat.groupTitle
                     )
+                }
+            }
+            if currentBrowsingProviderID == .neteaseMusic {
+                switch tabIndex {
+                case 0:
+                    return [
+                        SidebarCategory(id: "netease_home_hot_all", title: "全部", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_hot_zh", title: "华语", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_hot_pop", title: "流行", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_hot_rock", title: "摇滚", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_hot_folk", title: "民谣", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_hot_elec", title: "电子", groupID: "netease_home_hot", groupTitle: "热门推荐"),
+                        SidebarCategory(id: "netease_home_daily_songs", title: "每日歌曲推荐", groupID: "netease_home_personal", groupTitle: "个性化推荐"),
+                        SidebarCategory(id: "netease_home_daily_pl", title: "推荐歌单", groupID: "netease_home_personal", groupTitle: "个性化推荐"),
+                        SidebarCategory(id: "netease_home_fm", title: "私人 FM", groupID: "netease_home_personal", groupTitle: "个性化推荐")
+                    ]
+                case 1:
+                    return [
+                        SidebarCategory(id: "netease_discover_charts", title: "排行榜")
+                    ]
+                case 2:
+                    return [SidebarCategory(id: "netease_pl_cat_全部", title: "全部歌单")]
+                case 3:
+                    return [SidebarCategory(id: "netease_podcast_rec_programs", title: "推荐节目")]
+                case 4:
+                    return [
+                        SidebarCategory(id: "netease_mine_songs", title: "我喜欢的音乐"),
+                        SidebarCategory(id: "netease_mine_artists", title: "我的歌手"),
+                        SidebarCategory(id: "netease_mine_albums", title: "收藏的专辑")
+                    ]
+                default:
+                    return []
                 }
             }
             switch tabIndex {
@@ -2298,7 +2362,7 @@ open class LibraryWindowController: NSWindowController {
         searchTask?.cancel()
         searchPageTask?.cancel()
         browseLoadTask?.cancel()
-        qqHotSearchTask?.cancel()
+        hotSearchTask?.cancel()
         isLoadingNextSearchPage = false
         isSearchResultsActive = false
         searchSections = []
@@ -2340,13 +2404,14 @@ open class LibraryWindowController: NSWindowController {
         collapseSidebarFilterExpand(animated: false)
         topBar.setSearchSubTagState(hasSubTags: false, selectedSubTagTitle: nil, isExpanded: false, animated: false)
 
-        if currentBrowsingProviderID == .qqMusic {
-            // QQ Music has no dedicated empty-state page: keep underlying tab content intact and show hot-search + history dropdown
-            searchHistoryExpand.updateHotSearches(qqHotSearchQueries)
+        if isChineseStreamingPlatform(currentBrowsingProviderID) {
+            // Keep underlying tab content intact and show hot-search + history dropdown
+            let providerID = currentBrowsingProviderID
+            searchHistoryExpand.updateHotSearches(hotSearchQueriesByProvider[providerID] ?? [])
             searchHistoryExpand.updateQueries(searchHistoryStore.items)
             layoutViews()
             searchHistoryExpand.setExpanded(searchHistoryExpand.hasContent)
-            loadQQHotSearchIfNeeded()
+            loadHotSearchIfNeeded(for: providerID)
             return
         }
 
@@ -2360,23 +2425,25 @@ open class LibraryWindowController: NSWindowController {
         loadSearchBrowseCategories()
     }
 
-    private func loadQQHotSearchIfNeeded() {
-        guard qqHotSearchQueries.isEmpty, let browseService else { return }
-        qqHotSearchTask?.cancel()
-        qqHotSearchTask = Task { @MainActor [weak self] in
+    private func loadHotSearchIfNeeded(for providerID: ProviderID) {
+        guard (hotSearchQueriesByProvider[providerID] ?? []).isEmpty, let browseService else { return }
+        let sectionID = (providerID == .neteaseMusic) ? "netease_hot_search" : "qq_hot_search"
+        hotSearchTask?.cancel()
+        hotSearchTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let route = BrowseRoute(
-                providerID: .qqMusic,
+                providerID: providerID,
                 scope: .catalog(region: nil),
-                kind: .section(id: "qq_hot_search", title: "热门搜索")
+                kind: .section(id: sectionID, title: "热门搜索")
             )
             guard let (_, page) = try? await browseService.fetchBrowsePage(route: route),
                   !Task.isCancelled else { return }
             let queries = page.sections.first?.items.map(\.title).filter { !$0.isEmpty } ?? []
             guard !queries.isEmpty else { return }
-            self.qqHotSearchQueries = Array(queries.prefix(5))
-            if self.currentBrowsingProviderID == .qqMusic && self.topBar.isSearchMode && !self.isSearchResultsActive {
-                self.searchHistoryExpand.updateHotSearches(self.qqHotSearchQueries)
+            let topQueries = Array(queries.prefix(5))
+            self.hotSearchQueriesByProvider[providerID] = topQueries
+            if self.currentBrowsingProviderID == providerID && self.topBar.isSearchMode && !self.isSearchResultsActive {
+                self.searchHistoryExpand.updateHotSearches(topQueries)
                 self.layoutViews()
                 self.searchHistoryExpand.setExpanded(self.searchHistoryExpand.hasContent)
             }
@@ -2657,7 +2724,7 @@ open class LibraryWindowController: NSWindowController {
             self.searchHistoryExpand.updateQueries(self.searchHistoryStore.items)
             self.sidebar.setFilterButtons([])
 
-            if self.currentBrowsingProviderID == .qqMusic {
+            if self.isChineseStreamingPlatform(self.currentBrowsingProviderID) {
                 self.isSearchSidebarShowingChips = false
                 self.searchTopResultSidebar.configure(topResult: nil)
                 self.searchSingerHeader.configure(topResult: self.searchTopResult)
@@ -3082,16 +3149,16 @@ open class LibraryWindowController: NSWindowController {
         artistStack.append(placeholder)
         activeArtistSectionIndex = 0
 
-        let isQQMusic = (currentBrowsingProviderID == .qqMusic)
-        let artistAccent: NSColor? = isQQMusic ? NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0) : nil
+        let isChinesePlatform = isChineseStreamingPlatform(currentBrowsingProviderID)
+        let artistAccent = artistAccentColor(for: currentBrowsingProviderID.rawValue)
         topBar.setArtistMode(true, artistName: placeholderArtist.name, accentColor: artistAccent)
         artistSidebarHeader.configure(
             artworkURL: artworkURL,
             isFavorited: false,
             showInfoButton: true,
             showFavoriteButton: true,
-            showMoreButton: !isQQMusic,
-            isCircularAvatar: isQQMusic,
+            showMoreButton: !isChinesePlatform,
+            isCircularAvatar: isChinesePlatform,
             statsText: nil
         )
         sidebar.setTopHeaderView(nil)
@@ -3130,10 +3197,11 @@ open class LibraryWindowController: NSWindowController {
 
     private func renderCurrentArtistDetail() {
         guard let detail = artistStack.last else { return }
-        let isQQMusic = (detail.artist.providerID == ProviderID.qqMusic.rawValue) || (currentBrowsingProviderID == .qqMusic)
-        let artistAccent: NSColor? = isQQMusic ? NSColor(red: 0.19, green: 0.76, blue: 0.49, alpha: 1.0) : nil
+        let effectiveProviderID = isChineseStreamingPlatform(detail.artist.providerID) ? detail.artist.providerID : currentBrowsingProviderID.rawValue
+        let isChinesePlatform = isChineseStreamingPlatform(effectiveProviderID)
+        let artistAccent = artistAccentColor(for: effectiveProviderID)
         topBar.setArtistMode(true, artistName: detail.artist.name, accentColor: artistAccent)
-        let statsLine = isQQMusic ? detail.genreNames.joined(separator: " · ") : nil
+        let statsLine = isChinesePlatform ? detail.genreNames.joined(separator: " · ") : nil
         let artistRef = MediaResourceReference(
             kind: .artist,
             providerID: detail.artist.providerID,
@@ -3149,11 +3217,11 @@ open class LibraryWindowController: NSWindowController {
             isFavorited: effectiveFav,
             showInfoButton: true,
             showFavoriteButton: true,
-            showMoreButton: !isQQMusic,
-            isCircularAvatar: isQQMusic,
+            showMoreButton: !isChinesePlatform,
+            isCircularAvatar: isChinesePlatform,
             statsText: statsLine
         )
-        if isQQMusic {
+        if isChinesePlatform {
             let caps = mediaCapabilities(for: artistRef)
             prefetchResourceStateIfNeeded(resource: artistRef, state: stateStore.state(for: artistRef), capabilities: caps)
         }
@@ -3193,7 +3261,7 @@ open class LibraryWindowController: NSWindowController {
         if let origin = savedArtistOrigin {
             savedArtistOrigin = nil
             if origin.isSearchMode {
-                if origin.isSearchResultsActive && currentBrowsingProviderID == .qqMusic && !searchSections.isEmpty {
+                if origin.isSearchResultsActive && isChineseStreamingPlatform(currentBrowsingProviderID) && !searchSections.isEmpty {
                     let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
                     let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
                     sidebar.setCategories(cats, selectedIndex: idx)
@@ -3240,7 +3308,7 @@ open class LibraryWindowController: NSWindowController {
         }
 
         if topBar.isSearchMode {
-            if isSearchResultsActive && currentBrowsingProviderID == .qqMusic && !searchSections.isEmpty {
+            if isSearchResultsActive && isChineseStreamingPlatform(currentBrowsingProviderID) && !searchSections.isEmpty {
                 let cats = searchSections.map { SidebarCategory(id: $0.id, title: $0.title) }
                 let idx = min(activeSearchSectionIndex, max(0, cats.count - 1))
                 sidebar.setCategories(cats, selectedIndex: idx)
@@ -3335,7 +3403,7 @@ open class LibraryWindowController: NSWindowController {
 
     private func toggleArtistFavorite() {
         guard var detail = artistStack.last else { return }
-        let isQQMusic = (detail.artist.providerID == ProviderID.qqMusic.rawValue) || (currentBrowsingProviderID == .qqMusic)
+        let isChinesePlatform = isChineseStreamingPlatform(detail.artist.providerID) || isChineseStreamingPlatform(currentBrowsingProviderID)
         let artistRef = MediaResourceReference(
             kind: .artist,
             providerID: detail.artist.providerID,
@@ -3363,8 +3431,8 @@ open class LibraryWindowController: NSWindowController {
                     self.artistStack[self.artistStack.count - 1] = latest
                     self.artistSidebarHeader.setFavorited(confirmed)
                 }
-                self.invalidateQQMineCacheIfNeeded(providerID: detail.artist.providerID)
-                if isQQMusic {
+                self.invalidateChinesePlatformMineCacheIfNeeded(providerID: detail.artist.providerID)
+                if isChinesePlatform {
                     self.queueDockView.showFeedback(nextFav ? "已关注歌手「\(detail.artist.name)」" : "已取消关注「\(detail.artist.name)」")
                 } else {
                     self.queueDockView.showFeedback(nextFav ? "已收藏艺人「\(detail.artist.name)」" : "已取消收藏「\(detail.artist.name)」")
@@ -3376,7 +3444,7 @@ open class LibraryWindowController: NSWindowController {
                     self.artistSidebarHeader.setFavorited(prevFav)
                 }
                 AppLogger.shared.log(category: .error, level: .warn, message: "收藏艺人操作失败: \(error.localizedDescription)")
-                self.queueDockView.showFeedback(isQQMusic ? "关注歌手失败: \(error.localizedDescription)" : "收藏艺人失败: \(error.localizedDescription)")
+                self.queueDockView.showFeedback(isChinesePlatform ? "关注歌手失败: \(error.localizedDescription)" : "收藏艺人失败: \(error.localizedDescription)")
             }
         }
     }
@@ -4129,6 +4197,9 @@ open class LibraryWindowController: NSWindowController {
         if providerID == ProviderID.qqMusic.rawValue && !id.hasPrefix("qq_radio:") {
             return .platform
         }
+        if providerID == ProviderID.neteaseMusic.rawValue && id != "netease_fm" && !id.hasPrefix("netease_djradio:") {
+            return .platform
+        }
         return .unknown
     }
 
@@ -4376,9 +4447,9 @@ open class LibraryWindowController: NSWindowController {
                     let outcome = try await self.stateStore.setFavoriteWithOutcome(resource, enabled: true)
                     switch outcome {
                     case .confirmed(_, let msg):
-                        self.invalidateQQMineCacheIfNeeded(providerID: resource.providerID)
+                        self.invalidateChinesePlatformMineCacheIfNeeded(providerID: resource.providerID)
                         let fallback: String
-                        if resource.providerID == ProviderID.qqMusic.rawValue {
+                        if self.isChineseStreamingPlatform(resource.providerID) {
                             switch resource.kind {
                             case .song, .queueEntry: fallback = "已添加到我喜欢：\(resource.title)"
                             case .artist: fallback = "已关注歌手：\(resource.title)"
@@ -4407,9 +4478,9 @@ open class LibraryWindowController: NSWindowController {
                     let outcome = try await self.stateStore.setFavoriteWithOutcome(resource, enabled: false)
                     switch outcome {
                     case .confirmed(_, let msg):
-                        self.invalidateQQMineCacheIfNeeded(providerID: resource.providerID)
+                        self.invalidateChinesePlatformMineCacheIfNeeded(providerID: resource.providerID)
                         let fallback: String
-                        if resource.providerID == ProviderID.qqMusic.rawValue {
+                        if self.isChineseStreamingPlatform(resource.providerID) {
                             switch resource.kind {
                             case .song, .queueEntry: fallback = "已取消喜欢：\(resource.title)"
                             case .artist: fallback = "已取消关注：\(resource.title)"
@@ -4763,16 +4834,17 @@ open class LibraryWindowController: NSWindowController {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    private func invalidateQQMineCacheIfNeeded(providerID: String) {
-        guard providerID == ProviderID.qqMusic.rawValue else { return }
+    private func invalidateChinesePlatformMineCacheIfNeeded(providerID: String) {
+        guard isChineseStreamingPlatform(providerID) else { return }
+        let pid = ProviderID(rawValue: providerID)
         let mineRoute = BrowseRoute(
-            providerID: .qqMusic,
+            providerID: pid,
             scope: .library(accountID: "", region: nil),
             kind: .tab(id: "mine")
         )
         loadedBrowsePages.removeValue(forKey: mineRoute)
         loadedEditorialSections.removeValue(forKey: 4)
-        if currentBrowsingProviderID == .qqMusic,
+        if currentBrowsingProviderID == pid,
            activeTabIndex == 4,
            !topBar.isSearchMode,
            !topBar.isArtistMode,

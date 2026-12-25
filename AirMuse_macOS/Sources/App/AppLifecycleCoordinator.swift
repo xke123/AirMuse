@@ -37,7 +37,7 @@ public final class AppLifecycleCoordinator {
     private var stageController: UnifiedStageController?
     private var logWindowController: LogWindowController?
     private var multiPlatformAccountController: MultiPlatformAccountWindowController?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic]
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic, .neteaseMusic]
 
     // Tasks & Observers
     private var launchSequenceTask: Task<Void, Never>?
@@ -45,11 +45,13 @@ public final class AppLifecycleCoordinator {
     private var sessionSyncTask: Task<Void, Never>?
     private var youtubeSessionSyncTask: Task<Void, Never>?
     private var qqMusicSessionSyncTask: Task<Void, Never>?
+    private var neteaseSessionSyncTask: Task<Void, Never>?
     private var lyricsStreamTask: Task<Void, Never>?
     private var lyricsSyncTask: Task<Void, Never>?
     private var nowPlayingSyncTask: Task<Void, Never>?
     private var remoteCommandTargets: [Any] = []
     private var authObserverToken: NSObjectProtocol?
+    private var neteaseTrialObserverToken: NSObjectProtocol?
 
     public init(root: CompositionRoot = CompositionRoot()) {
         self.root = root
@@ -92,7 +94,9 @@ public final class AppLifecycleCoordinator {
             youtubeMusicSessionCoordinator: root.youtubeMusicSessionCoordinator,
             youtubeMusicWebLoginController: root.youtubeMusicWebLoginController,
             qqMusicSessionCoordinator: root.qqMusicSessionCoordinator,
-            qqMusicWebLoginController: root.qqMusicWebLoginController
+            qqMusicWebLoginController: root.qqMusicWebLoginController,
+            neteaseMusicSessionCoordinator: root.neteaseMusicSessionCoordinator,
+            neteaseMusicWebLoginController: root.neteaseMusicWebLoginController
         )
         let visualizerView = VisualizerModuleView(frame: .zero)
         let lyricsView = LyricsModuleView(frame: .zero)
@@ -156,7 +160,8 @@ public final class AppLifecycleCoordinator {
             async let amRestore: Void = self.sessionCoordinator.restoreFromStorage()
             async let ytmRestore: Void = self.root.youtubeMusicSessionCoordinator.restoreFromStorage()
             async let qqRestore: Void = self.root.qqMusicSessionCoordinator.restoreFromStorage()
-            _ = await (amRestore, ytmRestore, qqRestore)
+            async let neteaseRestore: Void = self.root.neteaseMusicSessionCoordinator.restoreFromStorage()
+            _ = await (amRestore, ytmRestore, qqRestore, neteaseRestore)
             AppSignpost.shared.endInterval("SessionRestore", sp)
         }
 
@@ -214,6 +219,7 @@ public final class AppLifecycleCoordinator {
         sessionSyncTask?.cancel()
         youtubeSessionSyncTask?.cancel()
         qqMusicSessionSyncTask?.cancel()
+        neteaseSessionSyncTask?.cancel()
         lyricsStreamTask?.cancel()
         lyricsSyncTask?.cancel()
         nowPlayingSyncTask?.cancel()
@@ -222,12 +228,17 @@ public final class AppLifecycleCoordinator {
             NotificationCenter.default.removeObserver(token)
             authObserverToken = nil
         }
+        if let token = neteaseTrialObserverToken {
+            NotificationCenter.default.removeObserver(token)
+            neteaseTrialObserverToken = nil
+        }
         teardownRemoteCommandCenter()
 
         let coord = coordinator
         let engine = root.webEngine
         let ytmEngine = root.youtubeMusicWebEngine
         let qqEngine = root.qqMusicWebEngine
+        let neteaseEngine = root.neteaseMusicEngine
         let cacheStore = root.sqlCacheStore
         let lyricsRepo = lyricsRepository
         Task {
@@ -235,6 +246,7 @@ public final class AppLifecycleCoordinator {
             await engine.isolateAndReset()
             await ytmEngine.isolateAndReset()
             await qqEngine.isolateAndReset()
+            await neteaseEngine.isolateAndReset()
             await cacheStore.close()
             await lyricsRepo.close()
         }
@@ -275,6 +287,15 @@ public final class AppLifecycleCoordinator {
                 guard !Task.isCancelled else { break }
                 await self.coordinator.updateProviderSession(snap.context, for: .qqMusic)
                 await self.root.providerRegistry.publishSessionSnapshot(snap, for: .qqMusic)
+            }
+        }
+        neteaseSessionSyncTask = Task { [weak self] in
+            guard let self else { return }
+            let stream = await self.root.neteaseMusicSessionCoordinator.snapshots()
+            for await snap in stream {
+                guard !Task.isCancelled else { break }
+                await self.coordinator.updateProviderSession(snap.context, for: .neteaseMusic)
+                await self.root.providerRegistry.publishSessionSnapshot(snap, for: .neteaseMusic)
             }
         }
         sessionSyncTask = Task { [weak self] in
@@ -469,6 +490,41 @@ public final class AppLifecycleCoordinator {
             guard let accountCtrl else { return }
             accountCtrl.presentAccountCenter(selecting: providerID, autoStartLogin: true)
         }
+        accountCtrl.onNetEaseQualityChanged = { [weak self, weak libCtrl] quality in
+            guard let self else { return }
+            Task {
+                await self.root.neteaseMusicEngine.setPreferredQuality(quality)
+                await MainActor.run {
+                    libCtrl?.showPlaybackFeedback("网易云音质已切换为「\(quality.displayTitle)」，下一首生效")
+                }
+            }
+        }
+        neteaseTrialObserverToken = NotificationCenter.default.addObserver(
+            forName: .neteasePlaybackTrialNotice,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let startSec = (note.userInfo?["startSec"] as? Int) ?? 0
+            let endSec = (note.userInfo?["endSec"] as? Int) ?? 30
+            let clipLen = (note.userInfo?["clipLen"] as? Int) ?? max(1, endSec - startSec)
+            MainActor.assumeIsolated {
+                self?.libraryWindowController?.showPlaybackFeedback("黑胶 VIP 试听片段（\(clipLen)秒，\(startSec)s–\(endSec)s）")
+            }
+        }
+        let neteaseEngine = root.neteaseMusicEngine
+        let coord = coordinator
+        Task { @MainActor [weak self] in
+            await coord.configureCallbacks(
+                onPrefetchNextTrack: { track in
+                    guard track.providerID == ProviderID.neteaseMusic.rawValue else { return }
+                    let songID = track.providerTrackID.isEmpty ? track.id : track.providerTrackID
+                    await neteaseEngine.prefetchTrack(songID: songID)
+                },
+                onPlaybackNotice: { @MainActor [weak self] notice in
+                    self?.libraryWindowController?.showPlaybackFeedback(notice)
+                }
+            )
+        }
     }
 
     private func startLyricsAndNowPlayingObservers(lyricsView: LyricsModuleView) {
@@ -483,13 +539,20 @@ public final class AppLifecycleCoordinator {
             }
         }
 
+        let neteaseEngine = root.neteaseMusicEngine
         lyricsSyncTask = Task { [weak lyricsView, weak store = self.store] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let lyricsView, let store else { break }
                 let state = await store.state
                 if state.isPlaying || state.estimatedPositionMs > 0 {
-                    let est = state.estimatedPositionMs
+                    var est = state.estimatedPositionMs
+                    if let track = state.currentTrack,
+                       track.providerID == ProviderID.neteaseMusic.rawValue {
+                        let songID = track.providerTrackID.isEmpty ? track.id : track.providerTrackID
+                        let trialOffset = await neteaseEngine.currentTrialOffsetMs(forSongID: songID)
+                        est += trialOffset
+                    }
                     await MainActor.run {
                         lyricsView.lyricsView.updatePlaybackPosition(ms: est)
                     }

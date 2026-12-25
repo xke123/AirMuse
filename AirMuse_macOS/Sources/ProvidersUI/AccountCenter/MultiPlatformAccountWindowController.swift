@@ -46,17 +46,23 @@ open class MultiPlatformAccountWindowController: NSWindowController {
     private let youtubeMusicWebLoginController: YouTubeMusicWebLoginController?
     private let qqMusicSessionCoordinator: SessionCoordinator?
     private let qqMusicWebLoginController: QQMusicWebLoginController?
+    private let neteaseMusicSessionCoordinator: SessionCoordinator?
+    private let neteaseMusicWebLoginController: NetEaseMusicWebLoginController?
 
     private var appleSnapshotTask: Task<Void, Never>?
     private var youtubeSnapshotTask: Task<Void, Never>?
     private var qqMusicSnapshotTask: Task<Void, Never>?
+    private var neteaseMusicSnapshotTask: Task<Void, Never>?
     private var registrySnapshotTask: Task<Void, Never>?
-    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic]
+    private var implementedPlatforms: Set<ProviderID> = [.appleMusic, .youtubeMusic, .qqMusic, .neteaseMusic]
     private var latestSnapshots: [ProviderID: SessionSnapshot] = [:]
     private var appleCurrentSnapshot: SessionSnapshot = .initial
     private var youtubeCurrentSnapshot: SessionSnapshot = .initial
     private var qqMusicCurrentSnapshot: SessionSnapshot = .initial
+    private var neteaseMusicCurrentSnapshot: SessionSnapshot = .initial
     private var loginHandlers: [ProviderID: () -> Void] = [:]
+
+    public var onNetEaseQualityChanged: ((NetEaseAudioQuality) -> Void)?
 
     public init(
         registry: ProviderSessionRegistry,
@@ -65,7 +71,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         youtubeMusicSessionCoordinator: SessionCoordinator? = nil,
         youtubeMusicWebLoginController: YouTubeMusicWebLoginController? = nil,
         qqMusicSessionCoordinator: SessionCoordinator? = nil,
-        qqMusicWebLoginController: QQMusicWebLoginController? = nil
+        qqMusicWebLoginController: QQMusicWebLoginController? = nil,
+        neteaseMusicSessionCoordinator: SessionCoordinator? = nil,
+        neteaseMusicWebLoginController: NetEaseMusicWebLoginController? = nil
     ) {
         self.registry = registry
         self.appleMusicSessionCoordinator = appleMusicSessionCoordinator
@@ -74,6 +82,8 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         self.youtubeMusicWebLoginController = youtubeMusicWebLoginController
         self.qqMusicSessionCoordinator = qqMusicSessionCoordinator
         self.qqMusicWebLoginController = qqMusicWebLoginController
+        self.neteaseMusicSessionCoordinator = neteaseMusicSessionCoordinator
+        self.neteaseMusicWebLoginController = neteaseMusicWebLoginController
 
         let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 100, y: 100, width: 1200, height: 800)
         let rect = NSRect(
@@ -100,6 +110,11 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 self?.handleStartQQMusicLogin()
             }
         }
+        if neteaseMusicWebLoginController != nil {
+            loginHandlers[.neteaseMusic] = { [weak self] in
+                self?.handleStartNetEaseMusicLogin()
+            }
+        }
 
         wireCallbacks()
         listenToSessionChanges()
@@ -107,6 +122,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         refreshAppleMusicView()
         refreshYouTubeMusicView()
         refreshQQMusicView()
+        refreshNetEaseMusicView()
     }
 
     public required init?(coder: NSCoder) {
@@ -117,6 +133,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         appleSnapshotTask?.cancel()
         youtubeSnapshotTask?.cancel()
         qqMusicSnapshotTask?.cancel()
+        neteaseMusicSnapshotTask?.cancel()
         registrySnapshotTask?.cancel()
     }
 
@@ -286,6 +303,61 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 }
             }
         }
+
+        // NetEase Cloud Music callbacks
+        let neteaseBody = accountCenterView.neteaseMusicBodyView
+        neteaseBody.onLoginClicked = { [weak self] in
+            self?.handleStartNetEaseMusicLogin()
+        }
+        neteaseBody.onSignOutClicked = { [weak self] in
+            guard let self, let coord = self.neteaseMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .userSignOut)
+                self.refreshNetEaseMusicView()
+            }
+        }
+        neteaseBody.onSwitchAccountClicked = { [weak self] in
+            guard let self, let coord = self.neteaseMusicSessionCoordinator else { return }
+            Task {
+                await coord.invalidate(reason: .accountSwitch)
+                self.handleStartNetEaseMusicLogin()
+            }
+        }
+        neteaseBody.onReverifyClicked = { [weak self] in
+            guard let self, let coord = self.neteaseMusicSessionCoordinator else { return }
+            Task {
+                await coord.restoreFromStorage()
+                self.refreshNetEaseMusicView()
+            }
+        }
+        neteaseBody.onResetSessionClicked = { [weak self] in
+            guard let self else { return }
+            Task {
+                if let coord = self.neteaseMusicSessionCoordinator {
+                    await coord.invalidate(reason: .userSignOut)
+                }
+                await self.neteaseMusicWebLoginController?.clearAllWebData()
+                self.refreshNetEaseMusicView()
+            }
+        }
+        neteaseBody.onCancelWebLogin = { [weak self] in
+            self?.neteaseMusicWebLoginController?.cancelLogin()
+            self?.accountCenterView.neteaseMusicBodyView.dismissWebLogin()
+        }
+        neteaseBody.onImportCookieClicked = { [weak self] rawCookie in
+            guard let self, let controller = self.neteaseMusicWebLoginController else { return }
+            Task { @MainActor [weak self] in
+                do {
+                    try await controller.importCookieHeader(rawCookie)
+                    self?.accountCenterView.neteaseMusicBodyView.setFallbackFeedback("导入并验证成功", isError: false)
+                } catch {
+                    self?.accountCenterView.neteaseMusicBodyView.setFallbackFeedback("校验失败：请确认 Cookie 包含有效的 MUSIC_U 且网络畅通", isError: true)
+                }
+            }
+        }
+        neteaseBody.onQualityChanged = { [weak self] quality in
+            self?.onNetEaseQualityChanged?(quality)
+        }
     }
 
     private func handleStartAppleMusicLogin() {
@@ -314,6 +386,15 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         }
     }
 
+    private func handleStartNetEaseMusicLogin() {
+        guard let controller = neteaseMusicWebLoginController else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let wv = await controller.startLogin()
+            self.accountCenterView.neteaseMusicBodyView.presentWebLogin(with: wv)
+        }
+    }
+
     private func listenToSessionChanges() {
         // Query registered production platforms & existing snapshots
         Task { @MainActor [weak self] in
@@ -335,6 +416,10 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             if let qqSnap = all[.qqMusic] {
                 self.qqMusicCurrentSnapshot = qqSnap
                 self.refreshQQMusicView()
+            }
+            if let neteaseSnap = all[.neteaseMusic] {
+                self.neteaseMusicCurrentSnapshot = neteaseSnap
+                self.refreshNetEaseMusicView()
             }
             self.syncAllTabStates()
         }
@@ -403,6 +488,28 @@ open class MultiPlatformAccountWindowController: NSWindowController {
             }
         }
 
+        // NetEase Cloud Music session stream
+        if let neteaseCoord = neteaseMusicSessionCoordinator {
+            neteaseMusicSnapshotTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let stream = await neteaseCoord.snapshots()
+                for await snap in stream {
+                    guard !Task.isCancelled else { break }
+                    self.neteaseMusicCurrentSnapshot = snap
+                    self.latestSnapshots[.neteaseMusic] = snap
+                    self.refreshNetEaseMusicView()
+                    self.syncAllTabStates()
+
+                    if snap.sessionState == .authenticated && self.accountCenterView.neteaseMusicBodyView.isWebLoginPresented {
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(for: .seconds(1.0))
+                            self?.accountCenterView.neteaseMusicBodyView.dismissWebLogin()
+                        }
+                    }
+                }
+            }
+        }
+
         // Generic registry stream for any future implemented platforms
         registrySnapshotTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -419,6 +526,9 @@ open class MultiPlatformAccountWindowController: NSWindowController {
                 } else if pid == .qqMusic {
                     self.qqMusicCurrentSnapshot = snap
                     self.refreshQQMusicView()
+                } else if pid == .neteaseMusic {
+                    self.neteaseMusicCurrentSnapshot = snap
+                    self.refreshNetEaseMusicView()
                 }
                 self.syncAllTabStates()
             }
@@ -473,6 +583,11 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         accountCenterView.qqMusicBodyView.updateState(snapshot: qqMusicCurrentSnapshot)
     }
 
+    public func refreshNetEaseMusicView() {
+        accountCenterView.neteaseMusicBodyView.updateState(snapshot: neteaseMusicCurrentSnapshot)
+        accountCenterView.neteaseMusicBodyView.setSelectedQuality(NetEaseAudioQuality.persisted)
+    }
+
     // MARK: - Public Presentation API
 
     public func presentAccountCenter(selecting providerID: ProviderID? = nil, autoStartLogin: Bool = false) {
@@ -483,6 +598,7 @@ open class MultiPlatformAccountWindowController: NSWindowController {
         refreshAppleMusicView()
         refreshYouTubeMusicView()
         refreshQQMusicView()
+        refreshNetEaseMusicView()
         window?.makeKeyAndOrderFront(nil)
 
         if autoStartLogin, let target = providerID {
