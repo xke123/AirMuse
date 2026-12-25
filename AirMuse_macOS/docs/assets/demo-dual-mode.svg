@@ -1,0 +1,393 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 540" width="980" height="540" role="img" aria-label="乐志 macOS 普通模式与迷你模式三段式编排切换动画演示">
+  <defs>
+    <linearGradient id="bgA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D16"/>
+      <stop offset="50%" stop-color="#101828"/>
+      <stop offset="100%" stop-color="#090E1B"/>
+    </linearGradient>
+    <radialGradient id="glowA1" cx="25%" cy="34%" r="42%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowA2" cx="76%" cy="56%" r="42%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassBarA" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#CBD5E1" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.20"/>
+    </linearGradient>
+    <linearGradient id="panelDarkA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141C2E" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0C1220" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="miniStripA" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="48%" stop-color="#1E293B" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="coverA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <linearGradient id="cyanA" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <filter id="shA" x="-8%" y="-8%" width="116%" height="124%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="eyeGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .t { font-family: -apple-system, "PingFang SC", "SF Pro Display", "Hiragino Sans GB", sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+
+    /* =====================================================================
+       12s Seamless Choreographed Loop (matching UnifiedStageController.swift)
+       00-12%: Normal 4-Panel Stage
+       12-24%: Step 1 -> Library scroll-collapses up and slides into Player right
+       24-36%: Step 2 -> Visualizer hides; Player glass bars compress to Mini Bar
+       36-46%: Step 3 -> Lyrics shrinks upward into Single-Line Mini Lyric Bar
+       46-60%: Mini Mode Hold (Transparent Mini Bar + Single-Line Lyric Bar)
+       60-70%: Reverse Step 1 -> Mini Bar expands to Normal Player + Visualizer
+       70-80%: Reverse Step 2 -> Single-Line Lyric unrolls to Full Lyrics
+       80-92%: Reverse Step 3 -> Library slides out right and unrolls downward
+       92-100%: Normal 4-Panel Hold
+       ===================================================================== */
+
+    /* --- 1. LIBRARY PANEL (Step 1 out, Reverse Step 3 in) --- */
+    @keyframes libBodyAnim {
+      0%, 12%   { transform: translateX(0px) scaleY(1); opacity: 1; }
+      20%       { transform: translateX(0px) scaleY(0.11); opacity: 0.92; }
+      24%, 79%  { transform: translateX(-46px) scaleY(0.11); opacity: 0; }
+      83%       { transform: translateX(0px) scaleY(0.11); opacity: 0.92; }
+      92%, 100% { transform: translateX(0px) scaleY(1); opacity: 1; }
+    }
+    @keyframes libInnerFade {
+      0%, 11%   { opacity: 1; }
+      16%, 86%  { opacity: 0; }
+      92%, 100% { opacity: 1; }
+    }
+
+    /* --- 2. VISUALIZER PANEL (Hides at start of Step 2, returns on Reverse Step 1) --- */
+    @keyframes visAnim {
+      0%, 23%   { transform: translateY(0px) scaleY(1); opacity: 1; }
+      29%, 61%  { transform: translateY(-16px) scaleY(0.08); opacity: 0; }
+      68%, 100% { transform: translateY(0px) scaleY(1); opacity: 1; }
+    }
+
+    /* --- 3. PLAYER NORMAL BODY and GLASS BARS (Step 2 compress, Reverse Step 1 expand) --- */
+    @keyframes playerNormalBody {
+      0%, 24%   { transform: scaleY(1); opacity: 1; }
+      35%, 60%  { transform: scaleY(0.32); opacity: 0; }
+      70%, 100% { transform: scaleY(1); opacity: 1; }
+    }
+    @keyframes playerInnerContent {
+      0%, 24%   { opacity: 1; }
+      30%, 64%  { opacity: 0; }
+      71%, 100% { opacity: 1; }
+    }
+    @keyframes playerBottomCap {
+      0%, 24%   { transform: translateY(0px); opacity: 1; }
+      34%, 61%  { transform: translateY(-86px); opacity: 0; }
+      70%, 100% { transform: translateY(0px); opacity: 1; }
+    }
+    @keyframes miniBarReveal {
+      0%, 28%   { opacity: 0; transform: scaleY(1.18); }
+      36%, 60%  { opacity: 1; transform: scaleY(1); }
+      66%, 100% { opacity: 0; transform: scaleY(1.18); }
+    }
+    @keyframes miniBtnClick {
+      0%, 9%    { fill-opacity: 0.16; stroke-opacity: 0.2; }
+      11%, 13%  { fill-opacity: 0.85; stroke-opacity: 1; }
+      15%, 100% { fill-opacity: 0.16; stroke-opacity: 0.2; }
+    }
+    @keyframes expandBtnClick {
+      0%, 57%   { fill-opacity: 0.28; }
+      59%, 61%  { fill-opacity: 0.95; }
+      63%, 100% { fill-opacity: 0.28; }
+    }
+
+    /* --- 4. LYRICS PANEL (Step 3 shrink upward to Single-Line, Reverse Step 2 expand) --- */
+    @keyframes fullLyricsAnim {
+      0%, 24%   { transform: translateY(0px) scaleY(1); opacity: 1; }
+      36%       { transform: translateY(0px) scaleY(1); opacity: 1; }
+      44%, 70%  { transform: translateY(-148px) scaleY(0.24); opacity: 0; }
+      79%, 100% { transform: translateY(0px) scaleY(1); opacity: 1; }
+    }
+    @keyframes miniLyricAnim {
+      0%, 40%   { opacity: 0; transform: translateY(20px); }
+      46%, 69%  { opacity: 1; transform: translateY(0px); }
+      74%, 100% { opacity: 0; transform: translateY(20px); }
+    }
+
+    /* --- 5. TIMELINE PROGRESS and PHASE BADGES --- */
+    @keyframes timelineFill {
+      0%   { width: 0px; }
+      100% { width: 888px; }
+    }
+    @keyframes phNormal { 0%, 11%, 92%, 100% { opacity: 1; } 12%, 91% { opacity: 0.30; } }
+    @keyframes phS1     { 0%, 11%, 25%, 100% { opacity: 0.30; } 12%, 24% { opacity: 1; } }
+    @keyframes phS2     { 0%, 23%, 37%, 100% { opacity: 0.30; } 24%, 36% { opacity: 1; } }
+    @keyframes phS3     { 0%, 35%, 47%, 100% { opacity: 0.30; } 36%, 46% { opacity: 1; } }
+    @keyframes phMini   { 0%, 45%, 61%, 100% { opacity: 0.30; } 46%, 60% { opacity: 1; } }
+    @keyframes phRev    { 0%, 59%, 93%, 100% { opacity: 0.30; } 60%, 92% { opacity: 1; } }
+
+    @keyframes armBeat1 { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1.0); } }
+    @keyframes armBeat2 { 0%, 100% { transform: scaleY(0.92); } 50% { transform: scaleY(0.35); } }
+
+    .lib-body { transform-box: fill-box; transform-origin: top left; animation: libBodyAnim 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .lib-inner { animation: libInnerFade 12s ease-in-out infinite; }
+    .vis-panel { transform-box: fill-box; transform-origin: top center; animation: visAnim 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .player-body { transform-box: fill-box; transform-origin: top center; animation: playerNormalBody 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .player-inner { animation: playerInnerContent 12s ease-in-out infinite; }
+    .player-bot { animation: playerBottomCap 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mini-bar { transform-box: fill-box; transform-origin: top center; animation: miniBarReveal 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mini-btn-flash { animation: miniBtnClick 12s ease-in-out infinite; }
+    .expand-btn-flash { animation: expandBtnClick 12s ease-in-out infinite; }
+    .full-lyrics { transform-box: fill-box; transform-origin: top center; animation: fullLyricsAnim 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mini-lyric { animation: miniLyricAnim 12s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+
+    .tl-bar { animation: timelineFill 12s linear infinite; }
+    .p-norm { animation: phNormal 12s linear infinite; }
+    .p-s1   { animation: phS1 12s linear infinite; }
+    .p-s2   { animation: phS2 12s linear infinite; }
+    .p-s3   { animation: phS3 12s linear infinite; }
+    .p-mini { animation: phMini 12s linear infinite; }
+    .p-rev  { animation: phRev 12s linear infinite; }
+
+    .ab1 { transform-box: fill-box; transform-origin: center; animation: armBeat1 1.1s ease-in-out infinite; }
+    .ab2 { transform-box: fill-box; transform-origin: center; animation: armBeat2 0.95s ease-in-out infinite; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="980" height="540" rx="18" fill="url(#bgA)"/>
+  <rect width="980" height="540" rx="18" fill="url(#glowA1)"/>
+  <rect width="980" height="540" rx="18" fill="url(#glowA2)"/>
+  <rect x="0.75" y="0.75" width="978.5" height="538.5" rx="17.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="34" y="38" class="t" font-size="18" font-weight="700" fill="#F8FAFC">普通模式 ⇄ 迷你模式 · 三段式编排切换实时动画</text>
+  <text x="34" y="59" class="t" font-size="12" fill="#94A3B8">还原软件真实切换顺序：收起资料库 → 隐藏声景并压合主控为透明迷你条 → 多行歌词收折为单行迷你条（展开时完全逆序复原）</text>
+
+  <!-- ==================== ANIMATED STAGE VIEWPORT ==================== -->
+  <rect x="30" y="74" width="920" height="360" rx="16" fill="#070B13" fill-opacity="0.65" stroke="#FFFFFF" stroke-opacity="0.09"/>
+
+  <!-- Subtle desktop grid dots -->
+  <g fill="#FFFFFF" fill-opacity="0.05">
+    <circle cx="80" cy="110" r="1.5"/><circle cx="160" cy="110" r="1.5"/><circle cx="240" cy="110" r="1.5"/>
+    <circle cx="80" cy="210" r="1.5"/><circle cx="160" cy="210" r="1.5"/><circle cx="240" cy="210" r="1.5"/>
+    <circle cx="80" cy="310" r="1.5"/><circle cx="160" cy="310" r="1.5"/><circle cx="240" cy="310" r="1.5"/>
+    <circle cx="820" cy="110" r="1.5"/><circle cx="900" cy="110" r="1.5"/>
+    <circle cx="820" cy="310" r="1.5"/><circle cx="900" cy="310" r="1.5"/>
+  </g>
+
+  <!-- ==================== STAGE LAYER 1: LIBRARY PANEL (RIGHT) ==================== -->
+  <g transform="translate(462, 92)">
+    <g class="lib-body" filter="url(#shA)">
+      <rect width="464" height="324" rx="13" fill="url(#panelDarkA)" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.2"/>
+      <!-- Outer Top Glass Cap -->
+      <path d="M13,1 H451 A12,12 0 0 1 463,13 V21 H1 V13 A12,12 0 0 1 13,1 Z" fill="url(#glassBarA)"/>
+      <text x="14" y="14.5" class="t" font-size="10" font-weight="700" fill="#F8FAFC">Apple Music</text>
+      <g transform="translate(396, 4.5)">
+        <rect x="0" y="0" width="14" height="11" rx="2.5" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="19" y="0" width="14" height="11" rx="2.5" fill="#38BDF8" fill-opacity="0.26"/>
+        <rect x="38" y="0" width="14" height="11" rx="2.5" fill="#EF4444" fill-opacity="0.34"/>
+      </g>
+
+      <!-- Inner Library Content -->
+      <g class="lib-inner">
+        <!-- Morphing Top Bar -->
+        <rect x="10" y="28" width="444" height="28" rx="14" fill="#FFFFFF" fill-opacity="0.08"/>
+        <rect x="44" y="32" width="52" height="20" rx="10" fill="#FFFFFF" fill-opacity="0.18"/>
+        <text x="70" y="45.5" text-anchor="middle" class="t" font-size="10" font-weight="600" fill="#FFFFFF">主页</text>
+        <text x="122" y="45.5" text-anchor="middle" class="t" font-size="10" fill="#CBD5E1">新发现</text>
+        <text x="172" y="45.5" text-anchor="middle" class="t" font-size="10" fill="#CBD5E1">广播</text>
+        <text x="224" y="45.5" text-anchor="middle" class="t" font-size="10" fill="#CBD5E1">资料库</text>
+        <text x="276" y="45.5" text-anchor="middle" class="t" font-size="10" fill="#CBD5E1">歌单</text>
+        <circle cx="436" cy="42" r="9" fill="#38BDF8" fill-opacity="0.22"/>
+        <text x="436" y="45" text-anchor="middle" class="t" font-size="8.5" fill="#7DD3FC">🔍</text>
+
+        <!-- Sidebar -->
+        <rect x="10" y="64" width="106" height="248" rx="9" fill="#FFFFFF" fill-opacity="0.04"/>
+        <rect x="17" y="74" width="92" height="22" rx="6" fill="#FFFFFF" fill-opacity="0.13"/>
+        <text x="26" y="88.5" class="t" font-size="10.5" font-weight="600" fill="#F8FAFC">为你精选</text>
+        <text x="26" y="114" class="t" font-size="10.5" fill="#94A3B8">最近播放</text>
+        <text x="26" y="138" class="t" font-size="10.5" fill="#94A3B8">专属电台</text>
+
+        <!-- Cards & Rows -->
+        <rect x="126" y="66" width="154" height="70" rx="9" fill="url(#coverA)" fill-opacity="0.82"/>
+        <rect x="290" y="66" width="160" height="70" rx="9" fill="#6366F1" fill-opacity="0.72"/>
+        <rect x="126" y="148" width="324" height="28" rx="7" fill="#38BDF8" fill-opacity="0.14"/>
+        <text x="138" y="166" class="t" font-size="10.5" font-weight="600" fill="#F8FAFC">Nightcall — Kavinsky</text>
+        <rect x="126" y="182" width="324" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.04"/>
+        <text x="138" y="200" class="t" font-size="10.5" fill="#CBD5E1">A Real Hero — College &amp; Electric Youth</text>
+        <rect x="126" y="216" width="324" height="28" rx="7" fill="#FFFFFF" fill-opacity="0.04"/>
+        <text x="138" y="234" class="t" font-size="10.5" fill="#94A3B8">Midnight City — M83</text>
+
+        <!-- Bottom-Right Queue Capsules -->
+        <circle cx="348" cy="292" r="14" fill="#1E293B" stroke="#FFFFFF" stroke-opacity="0.25"/>
+        <text x="348" y="295.5" text-anchor="middle" class="t" font-size="10" fill="#E2E8F0">⌖</text>
+        <rect x="368" y="278" width="76" height="28" rx="14" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.6"/>
+        <text x="406" y="295.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#7DD3FC">☰ 12</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== STAGE LAYER 2: VISUALIZER PANEL (BELOW PLAYER) ==================== -->
+  <g transform="translate(54, 214)">
+    <g class="vis-panel" filter="url(#shA)">
+      <rect width="396" height="90" rx="12" fill="url(#panelDarkA)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.1"/>
+      <!-- Mini Robot Visualizer -->
+      <g fill="#E2E8F0" fill-opacity="0.78">
+        <rect x="74"  y="28" width="10" height="34" rx="5" class="ab1"/>
+        <rect x="94"  y="22" width="10" height="46" rx="5" class="ab2"/>
+        <rect x="114" y="18" width="10" height="54" rx="5" class="ab1"/>
+        <rect x="134" y="26" width="10" height="38" rx="5" class="ab2"/>
+        <rect x="154" y="32" width="10" height="26" rx="5" class="ab1"/>
+      </g>
+      <rect x="179" y="26" width="38" height="38" rx="8" transform="rotate(45 198 45)" fill="#1E293B" stroke="#E2E8F0" stroke-opacity="0.72" stroke-width="1.6"/>
+      <circle cx="192" cy="45" r="3.4" fill="#38BDF8" filter="url(#eyeGlow)"/>
+      <circle cx="204" cy="45" r="3.4" fill="#38BDF8" filter="url(#eyeGlow)"/>
+      <g fill="#E2E8F0" fill-opacity="0.78">
+        <rect x="232" y="32" width="10" height="26" rx="5" class="ab1"/>
+        <rect x="252" y="26" width="10" height="38" rx="5" class="ab2"/>
+        <rect x="272" y="18" width="10" height="54" rx="5" class="ab1"/>
+        <rect x="292" y="22" width="10" height="46" rx="5" class="ab2"/>
+        <rect x="312" y="28" width="10" height="34" rx="5" class="ab1"/>
+      </g>
+      <text x="198" y="83" text-anchor="middle" class="t" font-size="9.5" fill="#94A3B8">声景动效面板（第四面板）</text>
+    </g>
+  </g>
+
+  <!-- ==================== STAGE LAYER 3: FULL LYRICS & SINGLE-LINE MINI LYRIC ==================== -->
+  <!-- Full Lyrics Panel (at normal position below Visualizer) -->
+  <g transform="translate(54, 310)">
+    <g class="full-lyrics" filter="url(#shA)">
+      <rect width="396" height="106" rx="12" fill="url(#panelDarkA)" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.1"/>
+      <text x="14" y="20" class="t" font-size="9.5" fill="#94A3B8">桌面歌词 · 偏移 +0.0s</text>
+      <rect x="314" y="8" width="68" height="17" rx="8.5" fill="#38BDF8" fill-opacity="0.22"/>
+      <text x="348" y="19.5" text-anchor="middle" class="t" font-size="9" fill="#7DD3FC">匹配 98%</text>
+      <text x="198" y="46" text-anchor="middle" class="t" font-size="10.5" fill="#64748B">I'm giving you a night call to tell you how I feel</text>
+      <rect x="30" y="54" width="336" height="24" rx="6" fill="#38BDF8" fill-opacity="0.16"/>
+      <text x="198" y="70" text-anchor="middle" class="t" font-size="12.5" font-weight="700" fill="#F8FAFC">We'll go all, all, all night long</text>
+      <text x="198" y="94" text-anchor="middle" class="t" font-size="10.5" fill="#64748B">There's something inside you, it's hard to explain</text>
+    </g>
+  </g>
+
+  <!-- Single-Line Mini Lyric Bar (docked right beneath Transparent Mini Bar at y=138) -->
+  <g transform="translate(54, 138)">
+    <g class="mini-lyric" filter="url(#shA)">
+      <rect width="396" height="32" rx="16" fill="url(#miniStripA)" stroke="#38BDF8" stroke-opacity="0.48" stroke-width="1.1"/>
+      <circle cx="20" cy="16" r="3.5" fill="#38BDF8"/>
+      <text x="198" y="20" text-anchor="middle" class="t" font-size="12" font-weight="600" fill="#F8FAFC">We'll go all, all, all night long</text>
+      <text x="372" y="19.5" text-anchor="middle" class="t" font-size="9" fill="#94A3B8">单行歌词</text>
+    </g>
+  </g>
+
+  <!-- ==================== STAGE LAYER 4: MAIN PLAYER ⇄ TRANSPARENT MINI BAR ==================== -->
+  <g transform="translate(54, 92)">
+    <!-- Normal Player Shell (compresses vertically) -->
+    <g class="player-body" filter="url(#shA)">
+      <rect width="396" height="116" rx="12" fill="url(#panelDarkA)" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.2"/>
+      <!-- Top Glass Cap -->
+      <path d="M12,1 H384 A11,11 0 0 1 395,12 V20 H1 V12 A11,11 0 0 1 12,1 Z" fill="url(#glassBarA)"/>
+      <!-- Top right 4 buttons (Mini button flashes when clicked!) -->
+      <g transform="translate(308, 4)">
+        <rect x="0" y="0" width="15" height="11" rx="2.5" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="20" y="0" width="15" height="11" rx="2.5" fill="#38BDF8" stroke="#7DD3FC" stroke-width="1" class="mini-btn-flash"/>
+        <rect x="40" y="0" width="15" height="11" rx="2.5" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="60" y="0" width="15" height="11" rx="2.5" fill="#EF4444" fill-opacity="0.34"/>
+      </g>
+
+      <!-- Middle Content (fades out cleanly before glass bars converge) -->
+      <g class="player-inner">
+        <rect x="14" y="27" width="60" height="60" rx="7" fill="url(#coverA)"/>
+        <text x="86" y="45" class="t" font-size="13.5" font-weight="700" fill="#F8FAFC">Nightcall (Liquid Edition)</text>
+        <text x="86" y="61" class="t" font-size="11" fill="#94A3B8">Kavinsky</text>
+        <rect x="86" y="74" width="268" height="4.5" rx="2.25" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="86" y="74" width="114" height="4.5" rx="2.25" fill="url(#cyanA)"/>
+        <rect x="372" y="31" width="5.5" height="50" rx="2.75" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="372" y="49" width="5.5" height="32" rx="2.75" fill="#38BDF8"/>
+      </g>
+    </g>
+
+    <!-- Bottom Glass Cap gliding upward toward Top Cap -->
+    <g class="player-bot">
+      <path d="M1,95 H395 V104 A11,11 0 0 1 384,115 H12 A11,11 0 0 1 1,104 Z" fill="url(#glassBarA)"/>
+      <g transform="translate(16, 98.5)">
+        <rect x="0" y="0" width="13" height="13" rx="3" fill="#FA243C"/>
+        <rect x="19" y="0" width="13" height="13" rx="3" fill="#FF0033" fill-opacity="0.55"/>
+        <rect x="38" y="0" width="13" height="13" rx="3" fill="#10B981" fill-opacity="0.55"/>
+        <rect x="57" y="0" width="13" height="13" rx="3" fill="#EF4444" fill-opacity="0.55"/>
+      </g>
+      <g transform="translate(292, 98.5)">
+        <rect x="0" y="0" width="40" height="13" rx="6.5" fill="#FFFFFF" fill-opacity="0.15"/>
+        <text x="20" y="9.5" text-anchor="middle" class="t" font-size="8.5" fill="#E2E8F0">资料库</text>
+        <rect x="46" y="0" width="40" height="13" rx="6.5" fill="#FFFFFF" fill-opacity="0.15"/>
+        <text x="66" y="9.5" text-anchor="middle" class="t" font-size="8.5" fill="#E2E8F0">歌词</text>
+      </g>
+    </g>
+
+    <!-- Transparent Mini Bar (appears right where Top & Bottom Glass Bars converge!) -->
+    <g class="mini-bar" filter="url(#shA)">
+      <rect width="396" height="38" rx="19" fill="url(#miniStripA)" stroke="#38BDF8" stroke-opacity="0.68" stroke-width="1.3"/>
+      <rect x="6" y="12" width="3" height="14" rx="1.5" fill="#7DD3FC" fill-opacity="0.75"/>
+      <rect x="387" y="12" width="3" height="14" rx="1.5" fill="#7DD3FC" fill-opacity="0.75"/>
+      <!-- Left Pixel Time -->
+      <text x="20" y="23" class="mono" font-size="11.5" font-weight="700" fill="#7DD3FC">01:42</text>
+      <!-- Centered CarouselHaloTextView -->
+      <text x="198" y="23.5" text-anchor="middle" class="t" font-size="12" font-weight="600" fill="#F8FAFC">Nightcall — Kavinsky</text>
+      <!-- Expand indicator pill (flashes when expanding back!) -->
+      <rect x="336" y="10" width="40" height="18" rx="9" fill="#38BDF8" class="expand-btn-flash"/>
+      <text x="356" y="22.5" text-anchor="middle" class="t" font-size="9" font-weight="700" fill="#FFFFFF">⤢ 展开</text>
+    </g>
+  </g>
+
+  <!-- ==================== LIVE CHOREOGRAPHY TIMELINE BAR ==================== -->
+  <g transform="translate(30, 448)">
+    <!-- Phase Labels synced with animation -->
+    <g transform="translate(0, 0)" class="t" font-size="11" font-weight="600">
+      <g class="p-norm">
+        <rect x="0" y="0" width="116" height="24" rx="12" fill="#1E293B" stroke="#FFFFFF" stroke-opacity="0.22"/>
+        <text x="58" y="15.5" text-anchor="middle" fill="#F8FAFC">标准四面板</text>
+      </g>
+      <g class="p-s1">
+        <rect x="128" y="0" width="144" height="24" rx="12" fill="#6366F1" fill-opacity="0.30" stroke="#818CF8" stroke-opacity="0.65"/>
+        <text x="200" y="15.5" text-anchor="middle" fill="#C7D2FE">① 资料库卷轴收起</text>
+      </g>
+      <g class="p-s2">
+        <rect x="284" y="0" width="154" height="24" rx="12" fill="#0EA5E9" fill-opacity="0.30" stroke="#38BDF8" stroke-opacity="0.65"/>
+        <text x="361" y="15.5" text-anchor="middle" fill="#7DD3FC">② 主控压合为迷你条</text>
+      </g>
+      <g class="p-s3">
+        <rect x="450" y="0" width="144" height="24" rx="12" fill="#0EA5E9" fill-opacity="0.30" stroke="#38BDF8" stroke-opacity="0.65"/>
+        <text x="522" y="15.5" text-anchor="middle" fill="#7DD3FC">③ 歌词收折为单行</text>
+      </g>
+      <g class="p-mini">
+        <rect x="606" y="0" width="136" height="24" rx="12" fill="#A855F7" fill-opacity="0.30" stroke="#C084FC" stroke-opacity="0.65"/>
+        <text x="674" y="15.5" text-anchor="middle" fill="#E9D5FF">透明迷你双条态</text>
+      </g>
+      <g class="p-rev">
+        <rect x="754" y="0" width="166" height="24" rx="12" fill="#10B981" fill-opacity="0.28" stroke="#34D399" stroke-opacity="0.65"/>
+        <text x="837" y="15.5" text-anchor="middle" fill="#6EE7B7">↺ 逆序三步展开复原</text>
+      </g>
+    </g>
+
+    <!-- Progress track -->
+    <rect x="16" y="34" width="888" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.10"/>
+    <rect x="16" y="34" width="0" height="4" rx="2" fill="url(#cyanA)" class="tl-bar"/>
+
+    <!-- Hover states compact footnote -->
+    <text x="460" y="58" text-anchor="middle" class="t" font-size="11" fill="#94A3B8">
+      <tspan fill="#E2E8F0" font-weight="600">悬停态对照：</tspan>主控悬停显 4 键（上/播/下/收藏★） · 迷你条悬停显「当前音源 + 停/上/播/下/收藏 + 库/词/展开/关」 · 拖左右边可拉宽
+    </text>
+  </g>
+</svg>

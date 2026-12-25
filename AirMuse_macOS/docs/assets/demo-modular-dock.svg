@@ -1,0 +1,346 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 540" width="980" height="540" role="img" aria-label="乐志 macOS 四面板自由拆分与磁吸重组动画演示">
+  <defs>
+    <linearGradient id="bgM2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D16"/>
+      <stop offset="50%" stop-color="#101828"/>
+      <stop offset="100%" stop-color="#090E1B"/>
+    </linearGradient>
+    <radialGradient id="glowM1" cx="30%" cy="40%" r="44%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowM2" cx="74%" cy="60%" r="44%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#090D16" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="capM" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#CBD5E1" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.20"/>
+    </linearGradient>
+    <linearGradient id="darkM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141C2E" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0C1220" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="covM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <linearGradient id="cyanM" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <filter id="shM" x="-10%" y="-10%" width="120%" height="128%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.46"/>
+    </filter>
+    <filter id="snapGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .t { font-family: -apple-system, "PingFang SC", "SF Pro Display", "Hiragino Sans GB", sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+
+    /* =====================================================================
+       14s Seamless Modular Detach and Magnetic Re-Dock Loop
+       Base positions in viewport (30,74 -> 950,434):
+         Player (270x90)      default at (220, 178)
+         Visualizer (270x66)  default at (220, 272) [below Player]
+         Lyrics (270x74)      default at (220, 342) [below Visualizer]
+         Library (290x238)    default at (496, 178) [right of Player]
+
+       Timeline:
+         00-12%: Default 4-panel docked layout
+         12-26%: Free Detach -> Library drifts to (630, 192), Lyrics drifts to (52, 344)
+         26-44%: Magnetic Re-Dock -> Library snaps to LEFT of Player (x=-64 -> 156? Let's place Player at x=340!)
+
+       Let's compute exact collision-free coordinates with Player at (345, 180):
+         Player (260x88):     base (345, 180)
+         Visualizer (260x64): base (345, 272) [4px gap below Player]
+         Lyrics (260x72):     base (345, 340) [4px gap below Visualizer]
+         Library (270x232):   base (611, 180) [6px gap right of Player]
+
+       In Phase 2 (Free Detach, 12-28%):
+         Library moves +52px right, +14px down -> (663, 194)
+         Lyrics moves -260px left, -16px up    -> (85, 324)
+         Visualizer moves +0px, +18px down     -> (345, 290)
+
+       In Phase 3 (Magnetic Re-Dock custom combo, 28-50%):
+         Library moves to LEFT of Player       -> (69, 180)   [dx = -542, dy = 0]
+         Lyrics moves to TOP of Player         -> (345, 102)  [dx = 0, dy = -238]
+         Visualizer snaps back under Player    -> (345, 272)  [dx = 0, dy = 0]
+
+       In Phase 4 (Drag Player -> Whole Stage Moves Together, 50-68%):
+         Entire stage group shifts +38px right -> Player (383, 180), all snapped modules follow!
+
+       In Phase 5 (Return to Default Layout, 68-86%):
+         Stage returns dx=0; Library glides back right (611, 180); Lyrics glides back below Visualizer (345, 340)
+
+       In Phase 6 (86-100%): Default docked hold!
+       ===================================================================== */
+
+    @keyframes stageGroupMove {
+      0%, 50%   { transform: translateX(0px); }
+      57%, 64%  { transform: translateX(46px); }
+      71%, 100% { transform: translateX(0px); }
+    }
+
+    @keyframes libraryMove {
+      0%, 12%   { transform: translate(0px, 0px); }
+      21%, 28%  { transform: translate(56px, 14px); }
+      40%, 71%  { transform: translate(-542px, 0px); }
+      84%, 100% { transform: translate(0px, 0px); }
+    }
+
+    @keyframes lyricsMove {
+      0%, 14%   { transform: translate(0px, 0px); }
+      24%, 31%  { transform: translate(-258px, -16px); }
+      44%, 73%  { transform: translate(0px, -238px); }
+      86%, 100% { transform: translate(0px, 0px); }
+    }
+
+    @keyframes visMove {
+      0%, 15%   { transform: translate(0px, 0px); }
+      25%, 32%  { transform: translate(0px, 20px); }
+      42%, 100% { transform: translate(0px, 0px); }
+    }
+
+    /* Snap guide flashes right when modules magnetically lock */
+    @keyframes snapLeftFlash {
+      0%, 37%   { opacity: 0; }
+      40%, 45%  { opacity: 1; }
+      49%, 100% { opacity: 0; }
+    }
+    @keyframes snapTopFlash {
+      0%, 41%   { opacity: 0; }
+      44%, 49%  { opacity: 1; }
+      53%, 100% { opacity: 0; }
+    }
+    @keyframes snapDefaultFlash {
+      0%, 81%   { opacity: 0; }
+      84%, 89%  { opacity: 1; }
+      93%, 100% { opacity: 0; }
+    }
+    @keyframes dragRingPlayer {
+      0%, 50%   { stroke-opacity: 0.24; }
+      54%, 67%  { stroke-opacity: 0.95; }
+      72%, 100% { stroke-opacity: 0.24; }
+    }
+
+    /* Timeline synced progress and phase highlights */
+    @keyframes tlRun { 0% { width: 0px; } 100% { width: 888px; } }
+    @keyframes p1 { 0%, 11%, 87%, 100% { opacity: 1; } 12%, 86% { opacity: 0.30; } }
+    @keyframes p2 { 0%, 11%, 29%, 100% { opacity: 0.30; } 12%, 28% { opacity: 1; } }
+    @keyframes p3 { 0%, 28%, 50%, 100% { opacity: 0.30; } 29%, 49% { opacity: 1; } }
+    @keyframes p4 { 0%, 49%, 70%, 100% { opacity: 0.30; } 50%, 69% { opacity: 1; } }
+    @keyframes p5 { 0%, 69%, 87%, 100% { opacity: 0.30; } 70%, 86% { opacity: 1; } }
+
+    @keyframes eqA { 0%, 100% { transform: scaleY(0.45); } 50% { transform: scaleY(1); } }
+    @keyframes eqB { 0%, 100% { transform: scaleY(0.9); } 50% { transform: scaleY(0.35); } }
+
+    .stage-group { animation: stageGroupMove 14s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mod-lib     { animation: libraryMove 14s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mod-lyrics  { animation: lyricsMove 14s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .mod-vis     { animation: visMove 14s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    .snap-left   { animation: snapLeftFlash 14s ease-in-out infinite; }
+    .snap-top    { animation: snapTopFlash 14s ease-in-out infinite; }
+    .snap-def    { animation: snapDefaultFlash 14s ease-in-out infinite; }
+    .player-ring { animation: dragRingPlayer 14s ease-in-out infinite; }
+
+    .tl-fill { animation: tlRun 14s linear infinite; }
+    .ph1 { animation: p1 14s linear infinite; }
+    .ph2 { animation: p2 14s linear infinite; }
+    .ph3 { animation: p3 14s linear infinite; }
+    .ph4 { animation: p4 14s linear infinite; }
+    .ph5 { animation: p5 14s linear infinite; }
+    .ba { transform-box: fill-box; transform-origin: center; animation: eqA 1.1s ease-in-out infinite; }
+    .bb { transform-box: fill-box; transform-origin: center; animation: eqB 0.95s ease-in-out infinite; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="980" height="540" rx="18" fill="url(#bgM2)"/>
+  <rect width="980" height="540" rx="18" fill="url(#glowM1)"/>
+  <rect width="980" height="540" rx="18" fill="url(#glowM2)"/>
+  <rect x="0.75" y="0.75" width="978.5" height="538.5" rx="17.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="34" y="38" class="t" font-size="18" font-weight="700" fill="#F8FAFC">四面板自由拆分与磁吸重组 · 实时交互动画演示</text>
+  <text x="34" y="59" class="t" font-size="12" fill="#94A3B8">拖动任意模块顶栏即可自由拆离，靠近主控或其他模块四边自动磁吸对齐；拖动主控面板时整组同步跟随</text>
+
+  <!-- Viewport -->
+  <rect x="30" y="74" width="920" height="360" rx="16" fill="#070B13" fill-opacity="0.65" stroke="#FFFFFF" stroke-opacity="0.09"/>
+
+  <!-- Subtle Grid Dots -->
+  <g fill="#FFFFFF" fill-opacity="0.05">
+    <circle cx="90" cy="120" r="1.5"/><circle cx="210" cy="120" r="1.5"/><circle cx="330" cy="120" r="1.5"/><circle cx="450" cy="120" r="1.5"/><circle cx="570" cy="120" r="1.5"/><circle cx="690" cy="120" r="1.5"/><circle cx="810" cy="120" r="1.5"/><circle cx="910" cy="120" r="1.5"/>
+    <circle cx="90" cy="240" r="1.5"/><circle cx="210" cy="240" r="1.5"/><circle cx="330" cy="240" r="1.5"/><circle cx="450" cy="240" r="1.5"/><circle cx="570" cy="240" r="1.5"/><circle cx="690" cy="240" r="1.5"/><circle cx="810" cy="240" r="1.5"/><circle cx="910" cy="240" r="1.5"/>
+    <circle cx="90" cy="360" r="1.5"/><circle cx="210" cy="360" r="1.5"/><circle cx="330" cy="360" r="1.5"/><circle cx="450" cy="360" r="1.5"/><circle cx="570" cy="360" r="1.5"/><circle cx="690" cy="360" r="1.5"/><circle cx="810" cy="360" r="1.5"/><circle cx="910" cy="360" r="1.5"/>
+  </g>
+
+  <!-- ==================== UNIFIED STAGE GROUP (MOVES TOGETHER IN PHASE 4) ==================== -->
+  <g class="stage-group">
+
+    <!-- MAGNETIC SNAP GLOW GUIDES -->
+    <!-- Left Snap Guide (Library -> Left of Player) -->
+    <line x1="342" y1="184" x2="342" y2="408" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" filter="url(#snapGlow)" class="snap-left"/>
+    <!-- Top Snap Guide (Lyrics -> Top of Player) -->
+    <line x1="349" y1="177" x2="601" y2="177" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" filter="url(#snapGlow)" class="snap-top"/>
+    <!-- Default Right + Bottom Snap Guides -->
+    <g class="snap-def" filter="url(#snapGlow)">
+      <line x1="608" y1="184" x2="608" y2="408" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+      <line x1="349" y1="338" x2="601" y2="338" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+    </g>
+
+    <!-- 1. LIBRARY MODULE (base: 611, 180, size 270x232) -->
+    <g transform="translate(611, 180)">
+      <g class="mod-lib" filter="url(#shM)">
+        <rect width="270" height="232" rx="12" fill="url(#darkM)" stroke="#8B5CF6" stroke-opacity="0.45" stroke-width="1.2"/>
+        <!-- Drag Handle Top Glass Cap -->
+        <path d="M12,1 H258 A11,11 0 0 1 269,12 V19 H1 V12 A11,11 0 0 1 12,1 Z" fill="url(#capM)"/>
+        <text x="12" y="13.5" class="t" font-size="9.5" font-weight="700" fill="#F8FAFC">资料库 · 拖顶栏拆分</text>
+        <g transform="translate(216, 4.5)">
+          <rect x="0" y="0" width="11" height="9" rx="2" fill="#FFFFFF" fill-opacity="0.16"/>
+          <rect x="15" y="0" width="11" height="9" rx="2" fill="#38BDF8" fill-opacity="0.28"/>
+          <rect x="30" y="0" width="11" height="9" rx="2" fill="#EF4444" fill-opacity="0.35"/>
+        </g>
+        <!-- Inner Morphing Top Bar -->
+        <rect x="8" y="25" width="254" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.08"/>
+        <rect x="26" y="28" width="38" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.18"/>
+        <text x="45" y="39" text-anchor="middle" class="t" font-size="8.5" font-weight="600" fill="#FFFFFF">主页</text>
+        <text x="84" y="39" text-anchor="middle" class="t" font-size="8.5" fill="#CBD5E1">新发现</text>
+        <text x="122" y="39" text-anchor="middle" class="t" font-size="8.5" fill="#CBD5E1">广播</text>
+        <text x="160" y="39" text-anchor="middle" class="t" font-size="8.5" fill="#CBD5E1">资料库</text>
+        <text x="198" y="39" text-anchor="middle" class="t" font-size="8.5" fill="#CBD5E1">歌单</text>
+        <!-- Sidebar + Content -->
+        <rect x="8" y="53" width="66" height="170" rx="8" fill="#FFFFFF" fill-opacity="0.04"/>
+        <rect x="13" y="60" width="56" height="18" rx="5" fill="#FFFFFF" fill-opacity="0.13"/>
+        <text x="20" y="72" class="t" font-size="8.5" fill="#F8FAFC">为你精选</text>
+        <text x="20" y="92" class="t" font-size="8.5" fill="#94A3B8">最近播放</text>
+        <text x="20" y="110" class="t" font-size="8.5" fill="#94A3B8">排行榜</text>
+
+        <rect x="80" y="55" width="88" height="54" rx="7" fill="url(#covM)" fill-opacity="0.82"/>
+        <rect x="174" y="55" width="88" height="54" rx="7" fill="#6366F1" fill-opacity="0.72"/>
+        <rect x="80" y="118" width="182" height="22" rx="6" fill="#38BDF8" fill-opacity="0.15"/>
+        <text x="88" y="132" class="t" font-size="9" fill="#F8FAFC">Nightcall — Kavinsky</text>
+        <rect x="80" y="146" width="182" height="22" rx="6" fill="#FFFFFF" fill-opacity="0.05"/>
+        <text x="88" y="160" class="t" font-size="9" fill="#94A3B8">A Real Hero — College</text>
+        <!-- Queue capsule -->
+        <rect x="200" y="196" width="56" height="22" rx="11" fill="#1E293B" stroke="#38BDF8" stroke-opacity="0.58"/>
+        <text x="228" y="210" text-anchor="middle" class="mono" font-size="9" font-weight="700" fill="#7DD3FC">☰ 12</text>
+      </g>
+    </g>
+
+    <!-- 2. VISUALIZER MODULE (base: 345, 272, size 260x64) -->
+    <g transform="translate(345, 272)">
+      <g class="mod-vis" filter="url(#shM)">
+        <rect width="260" height="64" rx="11" fill="url(#darkM)" stroke="#6366F1" stroke-opacity="0.45" stroke-width="1.2"/>
+        <g fill="#E2E8F0" fill-opacity="0.80">
+          <rect x="34" y="18" width="8" height="26" rx="4" class="ba"/>
+          <rect x="48" y="14" width="8" height="34" rx="4" class="bb"/>
+          <rect x="62" y="11" width="8" height="40" rx="4" class="ba"/>
+          <rect x="76" y="16" width="8" height="30" rx="4" class="bb"/>
+          <rect x="90" y="21" width="8" height="20" rx="4" class="ba"/>
+        </g>
+        <rect x="115" y="17" width="30" height="30" rx="6" transform="rotate(45 130 32)" fill="#1E293B" stroke="#E2E8F0" stroke-opacity="0.72" stroke-width="1.5"/>
+        <circle cx="125" cy="32" r="2.8" fill="#38BDF8"/>
+        <circle cx="135" cy="32" r="2.8" fill="#38BDF8"/>
+        <g fill="#E2E8F0" fill-opacity="0.80">
+          <rect x="162" y="21" width="8" height="20" rx="4" class="ba"/>
+          <rect x="176" y="16" width="8" height="30" rx="4" class="bb"/>
+          <rect x="190" y="11" width="8" height="40" rx="4" class="ba"/>
+          <rect x="204" y="14" width="8" height="34" rx="4" class="bb"/>
+          <rect x="218" y="18" width="8" height="26" rx="4" class="ba"/>
+        </g>
+        <text x="130" y="59" text-anchor="middle" class="t" font-size="8.5" fill="#94A3B8">声景动效 · 可拆离</text>
+      </g>
+    </g>
+
+    <!-- 3. LYRICS MODULE (base: 345, 340, size 260x72) -->
+    <g transform="translate(345, 340)">
+      <g class="mod-lyrics" filter="url(#shM)">
+        <rect width="260" height="72" rx="11" fill="url(#darkM)" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.2"/>
+        <text x="12" y="16" class="t" font-size="8.5" fill="#94A3B8">桌面歌词 · 拖顶栏可吸四边</text>
+        <rect x="198" y="6" width="52" height="14" rx="7" fill="#38BDF8" fill-opacity="0.22"/>
+        <text x="224" y="16" text-anchor="middle" class="t" font-size="8" fill="#7DD3FC">匹配 98%</text>
+        <rect x="16" y="26" width="228" height="22" rx="6" fill="#38BDF8" fill-opacity="0.16"/>
+        <text x="130" y="40.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#F8FAFC">We'll go all, all, all night long</text>
+        <text x="130" y="62" text-anchor="middle" class="t" font-size="8.5" fill="#64748B">双击顶栏切单行 · 拖左右边调宽</text>
+      </g>
+    </g>
+
+    <!-- 4. MAIN PLAYER (ANCHOR at 345, 180, size 260x88) -->
+    <g transform="translate(345, 180)" filter="url(#shM)">
+      <rect width="260" height="88" rx="11" fill="url(#darkM)" stroke="#38BDF8" stroke-width="1.5" class="player-ring"/>
+      <!-- Top Cap -->
+      <path d="M11,1 H249 A10,10 0 0 1 259,11 V17 H1 V11 A10,10 0 0 1 11,1 Z" fill="url(#capM)"/>
+      <text x="12" y="12" class="t" font-size="8.5" font-weight="700" fill="#7DD3FC">主控面板（锚点核心）</text>
+      <g transform="translate(194, 3.5)">
+        <rect x="0" y="0" width="11" height="9" rx="2" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="14" y="0" width="11" height="9" rx="2" fill="#FFFFFF" fill-opacity="0.14"/>
+        <rect x="28" y="0" width="11" height="9" rx="2" fill="#38BDF8" fill-opacity="0.28"/>
+        <rect x="42" y="0" width="11" height="9" rx="2" fill="#EF4444" fill-opacity="0.34"/>
+      </g>
+
+      <!-- Middle -->
+      <rect x="12" y="23" width="44" height="44" rx="6" fill="url(#covM)"/>
+      <text x="65" y="37" class="t" font-size="11.5" font-weight="700" fill="#F8FAFC">Nightcall</text>
+      <text x="65" y="50" class="t" font-size="9.5" fill="#94A3B8">Kavinsky</text>
+      <rect x="65" y="58" width="166" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.14"/>
+      <rect x="65" y="58" width="74" height="4" rx="2" fill="url(#cyanM)"/>
+      <rect x="242" y="26" width="4.5" height="38" rx="2.25" fill="#FFFFFF" fill-opacity="0.15"/>
+      <rect x="242" y="40" width="4.5" height="24" rx="2.25" fill="#38BDF8"/>
+
+      <!-- Bottom Cap -->
+      <path d="M1,71 H259 V77 A10,10 0 0 1 249,87 H11 A10,10 0 0 1 1,77 Z" fill="url(#capM)"/>
+      <g transform="translate(12, 74)">
+        <rect x="0" y="0" width="10" height="10" rx="2.5" fill="#FA243C"/>
+        <rect x="14" y="0" width="10" height="10" rx="2.5" fill="#FF0033" fill-opacity="0.6"/>
+        <rect x="28" y="0" width="10" height="10" rx="2.5" fill="#10B981" fill-opacity="0.6"/>
+        <rect x="42" y="0" width="10" height="10" rx="2.5" fill="#EF4444" fill-opacity="0.6"/>
+      </g>
+      <g transform="translate(186, 74)">
+        <rect x="0" y="0" width="28" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.16"/>
+        <text x="14" y="7.5" text-anchor="middle" class="t" font-size="7" fill="#E2E8F0">资料库</text>
+        <rect x="32" y="0" width="28" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.16"/>
+        <text x="46" y="7.5" text-anchor="middle" class="t" font-size="7" fill="#E2E8F0">歌词</text>
+      </g>
+    </g>
+
+  </g>
+
+  <!-- ==================== LIVE TIMELINE BAR ==================== -->
+  <g transform="translate(30, 448)">
+    <g class="t" font-size="11" font-weight="600">
+      <g class="ph1">
+        <rect x="0" y="0" width="142" height="24" rx="12" fill="#1E293B" stroke="#FFFFFF" stroke-opacity="0.22"/>
+        <text x="71" y="15.5" text-anchor="middle" fill="#F8FAFC">① 默认四面板拼贴</text>
+      </g>
+      <g class="ph2">
+        <rect x="156" y="0" width="174" height="24" rx="12" fill="#8B5CF6" fill-opacity="0.28" stroke="#A78BFA" stroke-opacity="0.65"/>
+        <text x="243" y="15.5" text-anchor="middle" fill="#DDD6FE">② 拖顶栏自由拆离悬浮</text>
+      </g>
+      <g class="ph3">
+        <rect x="344" y="0" width="210" height="24" rx="12" fill="#0EA5E9" fill-opacity="0.28" stroke="#38BDF8" stroke-opacity="0.68"/>
+        <text x="449" y="15.5" text-anchor="middle" fill="#7DD3FC">③ 换边磁吸（左资料库 + 上歌词）</text>
+      </g>
+      <g class="ph4">
+        <rect x="568" y="0" width="174" height="24" rx="12" fill="#10B981" fill-opacity="0.26" stroke="#34D399" stroke-opacity="0.65"/>
+        <text x="655" y="15.5" text-anchor="middle" fill="#6EE7B7">④ 拖动主控整组跟随</text>
+      </g>
+      <g class="ph5">
+        <rect x="756" y="0" width="164" height="24" rx="12" fill="#6366F1" fill-opacity="0.28" stroke="#818CF8" stroke-opacity="0.65"/>
+        <text x="838" y="15.5" text-anchor="middle" fill="#C7D2FE">⑤ 磁吸归位循环演示</text>
+      </g>
+    </g>
+
+    <rect x="16" y="34" width="888" height="4" rx="2" fill="#FFFFFF" fill-opacity="0.10"/>
+    <rect x="16" y="34" width="0" height="4" rx="2" fill="url(#cyanM)" class="tl-fill"/>
+
+    <text x="460" y="58" text-anchor="middle" class="t" font-size="11" fill="#94A3B8">
+      <tspan fill="#E2E8F0" font-weight="600">真实交互细节：</tspan>支持向主控或其他模块的上下左右四边磁吸 · 防重叠与屏幕防出界 · 双击歌词顶栏切单行 · 拖歌词左右边自由调宽
+    </text>
+  </g>
+</svg>

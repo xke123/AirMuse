@@ -1,0 +1,319 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 570" width="980" height="570" role="img" aria-label="乐志 macOS 四面板统一舞台与真实界面结构演示">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0E17"/>
+      <stop offset="50%" stop-color="#101726"/>
+      <stop offset="100%" stop-color="#090E1A"/>
+    </linearGradient>
+    <radialGradient id="aurora1" cx="22%" cy="30%" r="42%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0A0E17" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="aurora2" cx="78%" cy="68%" r="44%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0A0E17" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassCap" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#CBD5E1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="bodyDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141C2E" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0D1322" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="coverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+    <linearGradient id="ambientBleed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="58%" stop-color="#6366F1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#EC4899" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="accentCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="11" flood-color="#000000" flood-opacity="0.48"/>
+    </filter>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <style>
+    .t { font-family: -apple-system, "PingFang SC", "SF Pro Display", "Hiragino Sans GB", sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+    @keyframes snapPulse { 0%, 100% { stroke-opacity: 0.30; } 50% { stroke-opacity: 0.92; } }
+    @keyframes barA { 0%, 100% { transform: scaleY(0.42); } 50% { transform: scaleY(1.0); } }
+    @keyframes barB { 0%, 100% { transform: scaleY(0.88); } 50% { transform: scaleY(0.32); } }
+    @keyframes barC { 0%, 100% { transform: scaleY(0.34); } 45% { transform: scaleY(0.95); } }
+    @keyframes headNod { 0%, 100% { transform: translateY(0px) rotate(0deg); } 50% { transform: translateY(-2.5px) rotate(2deg); } }
+    .snap { animation: snapPulse 2.4s ease-in-out infinite; }
+    .a1 { transform-box: fill-box; transform-origin: center; animation: barA 1.2s ease-in-out infinite; }
+    .a2 { transform-box: fill-box; transform-origin: center; animation: barB 1.0s ease-in-out infinite; }
+    .a3 { transform-box: fill-box; transform-origin: center; animation: barC 1.4s ease-in-out infinite; }
+    .head { transform-box: fill-box; transform-origin: center; animation: headNod 1.8s ease-in-out infinite; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="980" height="570" rx="18" fill="url(#bgGrad)"/>
+  <rect width="980" height="570" rx="18" fill="url(#aurora1)"/>
+  <rect width="980" height="570" rx="18" fill="url(#aurora2)"/>
+  <rect x="0.75" y="0.75" width="978.5" height="568.5" rx="17.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5"/>
+
+  <!-- Title -->
+  <text x="34" y="40" class="t" font-size="18" font-weight="700" fill="#F8FAFC">四面板统一舞台 · 真实界面结构与磁吸拼贴</text>
+  <text x="34" y="61" class="t" font-size="12" fill="#94A3B8">左列纵向磁吸「主控 + 声景动效 + 桌面歌词」，右侧贴合「资料库与悬浮队列胶囊」，各模块均可独立拖离并记忆相对锚点</text>
+
+  <!-- ==================== ① PLAYER PANEL (396×127 proportion) ==================== -->
+  <g transform="translate(36, 92)" filter="url(#shadow)">
+    <rect width="396" height="128" rx="13" fill="url(#bodyDark)" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2"/>
+    <rect x="1" y="21" width="394" height="86" fill="url(#ambientBleed)"/>
+
+    <!-- Top Glass Cap (glassCapHeight) -->
+    <path d="M13,1 H383 A12,12 0 0 1 395,13 V21 H1 V13 A12,12 0 0 1 13,1 Z" fill="url(#glassCap)"/>
+    <line x1="1" y1="21" x2="395" y2="21" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <!-- Top right 4 window buttons in exact code order: minimize, miniMode, topMost(pin), quit -->
+    <g transform="translate(306, 4.5)">
+      <rect x="0" y="0" width="15" height="12" rx="3" fill="#FFFFFF" fill-opacity="0.14"/>
+      <line x1="4" y1="7" x2="11" y2="7" stroke="#E2E8F0" stroke-width="1.4"/>
+      <rect x="20" y="0" width="15" height="12" rx="3" fill="#FFFFFF" fill-opacity="0.14"/>
+      <rect x="23.5" y="4.5" width="8" height="3" rx="1" fill="#7DD3FC"/>
+      <rect x="40" y="0" width="15" height="12" rx="3" fill="#38BDF8" fill-opacity="0.24"/>
+      <circle cx="47.5" cy="6" r="2.2" fill="#38BDF8"/>
+      <rect x="60" y="0" width="15" height="12" rx="3" fill="#EF4444" fill-opacity="0.34"/>
+      <path d="M64.5,3.5 L70.5,8.5 M70.5,3.5 L64.5,8.5" stroke="#FCA5A5" stroke-width="1.3"/>
+    </g>
+    <text x="296" y="14" text-anchor="end" class="t" font-size="9.5" fill="#CBD5E1">最小化 · 迷你 · 置顶 · 关闭</text>
+
+    <!-- Middle Body: Left 54×54 Artwork + Right Info + Progress + Volume -->
+    <rect x="14" y="30" width="66" height="66" rx="7" fill="url(#coverGrad)"/>
+    <circle cx="47" cy="63" r="16" fill="#0F172A" fill-opacity="0.32" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2"/>
+    <polygon points="43,57 54,63 43,69" fill="#FFFFFF" fill-opacity="0.92"/>
+
+    <text x="92" y="48" class="t" font-size="14" font-weight="700" fill="#F8FAFC">Nightcall</text>
+    <text x="92" y="65" class="t" font-size="11.5" fill="#94A3B8">Kavinsky</text>
+    <rect x="256" y="36" width="102" height="20" rx="10" fill="#38BDF8" fill-opacity="0.14" stroke="#38BDF8" stroke-opacity="0.40"/>
+    <text x="307" y="49.5" text-anchor="middle" class="t" font-size="9.5" fill="#7DD3FC">悬停切播控与收藏</text>
+
+    <!-- Progress bar -->
+    <rect x="92" y="80" width="262" height="4.5" rx="2.25" fill="#FFFFFF" fill-opacity="0.14"/>
+    <rect x="92" y="80" width="112" height="4.5" rx="2.25" fill="url(#accentCyan)"/>
+    <text x="92" y="96" class="mono" font-size="9.5" fill="#94A3B8">01:42</text>
+    <text x="326" y="96" class="mono" font-size="9.5" fill="#64748B">04:18</text>
+
+    <!-- Right-edge vertical volume bar -->
+    <rect x="372" y="36" width="6" height="54" rx="3" fill="#FFFFFF" fill-opacity="0.14"/>
+    <rect x="372" y="54" width="6" height="36" rx="3" fill="#38BDF8"/>
+
+    <!-- Bottom Glass Cap: Left 4 Visible Platforms | Right Library + Lyrics -->
+    <path d="M1,106 H395 V115 A12,12 0 0 1 383,127 H13 A12,12 0 0 1 1,115 Z" fill="url(#glassCap)"/>
+    <line x1="1" y1="106" x2="395" y2="106" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <!-- 4 Platform Icons (Apple Music, YouTube Music, QQ Music, NetEase) -->
+    <g transform="translate(18, 110)">
+      <rect x="0" y="0" width="14" height="14" rx="3.5" fill="#FA243C" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="1"/>
+      <text x="7" y="10.2" text-anchor="middle" class="t" font-size="8.5" font-weight="700" fill="#FFFFFF">A</text>
+      <rect x="20" y="0" width="14" height="14" rx="3.5" fill="#FF0033" fill-opacity="0.55"/>
+      <text x="27" y="10.2" text-anchor="middle" class="t" font-size="8" font-weight="700" fill="#FFFFFF">Y</text>
+      <rect x="40" y="0" width="14" height="14" rx="3.5" fill="#10B981" fill-opacity="0.55"/>
+      <text x="47" y="10.2" text-anchor="middle" class="t" font-size="8" font-weight="700" fill="#FFFFFF">Q</text>
+      <rect x="60" y="0" width="14" height="14" rx="3.5" fill="#EF4444" fill-opacity="0.55"/>
+      <text x="67" y="10.2" text-anchor="middle" class="t" font-size="8" font-weight="700" fill="#FFFFFF">云</text>
+      <text x="82" y="10.5" class="t" font-size="9.5" fill="#E2E8F0">4 平台一键切</text>
+    </g>
+    <!-- Bottom Right 2 Buttons: Library + Lyrics -->
+    <g transform="translate(274, 109.5)">
+      <rect x="0" y="0" width="48" height="15" rx="7.5" fill="#818CF8" fill-opacity="0.32"/>
+      <text x="24" y="10.5" text-anchor="middle" class="t" font-size="9.5" fill="#C7D2FE">资料库</text>
+      <rect x="54" y="0" width="48" height="15" rx="7.5" fill="#38BDF8" fill-opacity="0.28"/>
+      <text x="78" y="10.5" text-anchor="middle" class="t" font-size="9.5" fill="#7DD3FC">桌面歌词</text>
+    </g>
+
+    <g transform="translate(-10, -12)">
+      <rect width="94" height="22" rx="11" fill="#0EA5E9"/>
+      <text x="47" y="14.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#FFFFFF">① 主控面板</text>
+    </g>
+  </g>
+
+  <!-- Snap Line 1 -->
+  <line x1="54" y1="227" x2="414" y2="227" stroke="#38BDF8" stroke-width="1.6" stroke-dasharray="6 4" class="snap"/>
+
+  <!-- ==================== ② VISUALIZER PANEL ==================== -->
+  <g transform="translate(36, 234)" filter="url(#shadow)">
+    <rect width="396" height="122" rx="13" fill="url(#bodyDark)" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.2"/>
+    <rect x="1" y="1" width="394" height="120" rx="12" fill="url(#ambientBleed)"/>
+
+    <!-- LOML Robot Spectrum -->
+    <g fill="#E2E8F0" fill-opacity="0.78">
+      <rect x="54" y="42" width="12" height="38" rx="6" class="a3"/>
+      <rect x="76" y="34" width="12" height="54" rx="6" class="a1"/>
+      <rect x="98" y="28" width="12" height="66" rx="6" class="a2"/>
+      <rect x="120" y="38" width="12" height="46" rx="6" class="a1"/>
+      <rect x="142" y="46" width="12" height="30" rx="6" class="a3"/>
+    </g>
+    <g class="head">
+      <rect x="173" y="36" width="50" height="50" rx="10" transform="rotate(45 198 61)" fill="#1E293B" stroke="#E2E8F0" stroke-opacity="0.75" stroke-width="2"/>
+      <circle cx="190" cy="61" r="4" fill="#38BDF8" filter="url(#glow)"/>
+      <circle cx="206" cy="61" r="4" fill="#38BDF8" filter="url(#glow)"/>
+    </g>
+    <g fill="#E2E8F0" fill-opacity="0.78">
+      <rect x="242" y="46" width="12" height="30" rx="6" class="a3"/>
+      <rect x="264" y="38" width="12" height="46" rx="6" class="a1"/>
+      <rect x="286" y="28" width="12" height="66" rx="6" class="a2"/>
+      <rect x="308" y="34" width="12" height="54" rx="6" class="a1"/>
+      <rect x="330" y="42" width="12" height="38" rx="6" class="a3"/>
+    </g>
+    <text x="198" y="112" text-anchor="middle" class="t" font-size="10" fill="#94A3B8">LOML 机器人频谱（默认）· 可开启跨面板连体封面透出</text>
+
+    <g transform="translate(-10, -10)">
+      <rect width="126" height="22" rx="11" fill="#6366F1"/>
+      <text x="63" y="14.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#FFFFFF">② 声景动效面板</text>
+    </g>
+  </g>
+
+  <!-- Snap Line 2 -->
+  <line x1="54" y1="363" x2="414" y2="363" stroke="#38BDF8" stroke-width="1.6" stroke-dasharray="6 4" class="snap"/>
+
+  <!-- ==================== ③ LYRICS PANEL ==================== -->
+  <g transform="translate(36, 370)" filter="url(#shadow)">
+    <rect width="396" height="162" rx="13" fill="url(#bodyDark)" stroke="#FFFFFF" stroke-opacity="0.20" stroke-width="1.2"/>
+    <text x="16" y="24" class="t" font-size="10.5" fill="#94A3B8">偏移: +0.0s</text>
+    <g transform="translate(198, 10)">
+      <rect x="0" y="0" width="44" height="20" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="22" y="13.5" text-anchor="middle" class="mono" font-size="10" fill="#E2E8F0">-0.5s</text>
+      <rect x="50" y="0" width="44" height="20" rx="10" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="72" y="13.5" text-anchor="middle" class="mono" font-size="10" fill="#E2E8F0">+0.5s</text>
+      <rect x="100" y="0" width="82" height="20" rx="10" fill="#38BDF8" fill-opacity="0.22" stroke="#38BDF8" stroke-opacity="0.45"/>
+      <text x="141" y="13.5" text-anchor="middle" class="t" font-size="10" fill="#7DD3FC">匹配 98%</text>
+    </g>
+
+    <text x="198" y="60" text-anchor="middle" class="t" font-size="11.5" fill="#64748B">I'm giving you a night call to tell you how I feel</text>
+    <rect x="28" y="72" width="340" height="32" rx="8" fill="#38BDF8" fill-opacity="0.14"/>
+    <text x="198" y="93" text-anchor="middle" class="t" font-size="14" font-weight="700" fill="#F8FAFC">We'll go all, all, all night long</text>
+    <text x="198" y="123" text-anchor="middle" class="t" font-size="11.5" fill="#64748B">There's something inside you, it's hard to explain</text>
+    <text x="198" y="148" text-anchor="middle" class="t" font-size="10" fill="#94A3B8">滚动可预览并一键「回到当前歌词」· 支持收起为单行迷你歌词条</text>
+
+    <g transform="translate(-10, -10)">
+      <rect width="106" height="22" rx="11" fill="#0EA5E9"/>
+      <text x="53" y="14.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#FFFFFF">③ 桌面歌词</text>
+    </g>
+  </g>
+
+  <!-- Vertical Snap Line -->
+  <line x1="444" y1="102" x2="444" y2="522" stroke="#38BDF8" stroke-width="1.6" stroke-dasharray="6 4" class="snap"/>
+
+  <!-- ==================== ④ LIBRARY PANEL (EXACT CODE LAYOUT) ==================== -->
+  <g transform="translate(456, 92)" filter="url(#shadow)">
+    <!-- Outer Glass Panel Shell -->
+    <rect width="488" height="440" rx="14" fill="url(#bodyDark)" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2"/>
+
+    <!-- Outer Top Glass Cap: Left Platform Title | Right [Log, Account, Close] -->
+    <path d="M14,1 H474 A13,13 0 0 1 487,14 V22 H1 V14 A13,13 0 0 1 14,1 Z" fill="url(#glassCap)"/>
+    <line x1="1" y1="22" x2="487" y2="22" stroke="#FFFFFF" stroke-opacity="0.15"/>
+    <text x="16" y="15" class="t" font-size="10.5" font-weight="700" fill="#F8FAFC">Apple Music</text>
+    <text x="410" y="15" text-anchor="end" class="t" font-size="9.5" fill="#CBD5E1">日志 · 账号中心 · 关闭</text>
+    <g transform="translate(418, 5)">
+      <rect x="0" y="0" width="15" height="12" rx="3" fill="#FFFFFF" fill-opacity="0.14"/>
+      <text x="7.5" y="9" text-anchor="middle" class="mono" font-size="7.5" fill="#E2E8F0">≡</text>
+      <rect x="20" y="0" width="15" height="12" rx="3" fill="#38BDF8" fill-opacity="0.24"/>
+      <circle cx="27.5" cy="6" r="2.8" fill="#7DD3FC"/>
+      <rect x="40" y="0" width="15" height="12" rx="3" fill="#EF4444" fill-opacity="0.34"/>
+      <path d="M44.5,3.5 L50.5,8.5 M50.5,3.5 L44.5,8.5" stroke="#FCA5A5" stroke-width="1.3"/>
+    </g>
+
+    <!-- Inner LibraryTopBarView (Navigation Mode: Refresh | MorphingTabSegmentView | Layout + Search) -->
+    <g transform="translate(10, 30)">
+      <rect width="468" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.16"/>
+      <!-- Refresh button -->
+      <circle cx="18" cy="17" r="10.5" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="18" y="20.5" text-anchor="middle" class="t" font-size="11" fill="#E2E8F0">↻</text>
+
+      <!-- MorphingTabSegmentView (Apple Music real tabs: 主页, 新发现, 广播, 资料库, 歌单) -->
+      <g transform="translate(38, 4)">
+        <rect x="0" y="0" width="332" height="26" rx="13" fill="#0B1120" fill-opacity="0.55"/>
+        <rect x="3" y="2.5" width="60" height="21" rx="10.5" fill="#FFFFFF" fill-opacity="0.20" stroke="#FFFFFF" stroke-opacity="0.25"/>
+        <text x="33" y="16.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#FFFFFF">主页</text>
+        <text x="98" y="16.5" text-anchor="middle" class="t" font-size="11" fill="#CBD5E1">新发现</text>
+        <text x="162" y="16.5" text-anchor="middle" class="t" font-size="11" fill="#CBD5E1">广播</text>
+        <text x="226" y="16.5" text-anchor="middle" class="t" font-size="11" fill="#CBD5E1">资料库</text>
+        <text x="292" y="16.5" text-anchor="middle" class="t" font-size="11" fill="#CBD5E1">歌单</text>
+      </g>
+
+      <!-- Right tools: Layout toggle (1/2 col) + Search button -->
+      <circle cx="424" cy="17" r="10.5" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="424" y="20.5" text-anchor="middle" class="t" font-size="10" fill="#E2E8F0">⊞</text>
+      <circle cx="450" cy="17" r="10.5" fill="#38BDF8" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.45"/>
+      <text x="450" y="20.5" text-anchor="middle" class="t" font-size="10" fill="#7DD3FC">🔍</text>
+    </g>
+
+    <!-- Adaptive Left Sidebar (~30% width: LibrarySidebarView) -->
+    <g transform="translate(10, 72)">
+      <rect width="124" height="356" rx="11" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.08"/>
+      <text x="12" y="22" class="t" font-size="10" font-weight="600" fill="#64748B">当前页签分组</text>
+      <rect x="8" y="30" width="108" height="26" rx="7" fill="#FFFFFF" fill-opacity="0.14"/>
+      <text x="18" y="47" class="t" font-size="11.5" font-weight="600" fill="#F8FAFC">为你精选</text>
+      <text x="18" y="76" class="t" font-size="11.5" fill="#94A3B8">最近播放</text>
+      <text x="18" y="102" class="t" font-size="11.5" fill="#94A3B8">专属电台</text>
+      <line x1="12" y1="118" x2="112" y2="118" stroke="#FFFFFF" stroke-opacity="0.10"/>
+      <text x="12" y="138" class="t" font-size="10" font-weight="600" fill="#64748B">随平台动态切换</text>
+      <text x="18" y="160" class="t" font-size="10.5" fill="#94A3B8">• 地区排行榜</text>
+      <text x="18" y="180" class="t" font-size="10.5" fill="#94A3B8">• 歌单分类筛选</text>
+      <text x="18" y="200" class="t" font-size="10.5" fill="#94A3B8">• 艺人名片头栏</text>
+    </g>
+
+    <!-- Main Content Area (LibraryContentView: 2-col cards + track rows) -->
+    <g transform="translate(142, 72)">
+      <text x="4" y="16" class="t" font-size="12.5" font-weight="700" fill="#F8FAFC">为你精选（双列 / 单列可切换）</text>
+      <!-- 2-col Cards -->
+      <rect x="4" y="26" width="160" height="86" rx="10" fill="url(#coverGrad)" fill-opacity="0.86"/>
+      <text x="14" y="98" class="t" font-size="11" font-weight="700" fill="#FFFFFF">夜间合成器精选</text>
+
+      <rect x="174" y="26" width="160" height="86" rx="10" fill="#6366F1" fill-opacity="0.72"/>
+      <text x="184" y="98" class="t" font-size="11" font-weight="700" fill="#FFFFFF">City Pop 午夜电台</text>
+
+      <!-- Track List -->
+      <g transform="translate(4, 126)">
+        <rect width="330" height="36" rx="8" fill="#38BDF8" fill-opacity="0.14"/>
+        <rect x="8" y="6" width="24" height="24" rx="5" fill="url(#coverGrad)"/>
+        <text x="40" y="16" class="t" font-size="11.5" font-weight="600" fill="#F8FAFC">Nightcall</text>
+        <text x="40" y="29" class="t" font-size="10" fill="#94A3B8">Kavinsky · 正在播放</text>
+        <text x="292" y="22" class="mono" font-size="10" fill="#7DD3FC">04:18</text>
+
+        <rect y="42" width="330" height="36" rx="8" fill="#FFFFFF" fill-opacity="0.04"/>
+        <rect x="8" y="48" width="24" height="24" rx="5" fill="#334155"/>
+        <text x="40" y="58" class="t" font-size="11.5" fill="#E2E8F0">A Real Hero</text>
+        <text x="40" y="71" class="t" font-size="10" fill="#64748B">College &amp; Electric Youth</text>
+        <text x="292" y="64" class="mono" font-size="10" fill="#64748B">04:27</text>
+
+        <rect y="84" width="330" height="36" rx="8" fill="#FFFFFF" fill-opacity="0.04"/>
+        <rect x="8" y="90" width="24" height="24" rx="5" fill="#334155"/>
+        <text x="40" y="100" class="t" font-size="11.5" fill="#E2E8F0">Midnight City</text>
+        <text x="40" y="113" class="t" font-size="10" fill="#64748B">M83 · Hurry Up, We're Dreaming</text>
+        <text x="292" y="106" class="mono" font-size="10" fill="#64748B">04:03</text>
+      </g>
+
+      <!-- Floating Bottom-Right Liquid Fusion Queue Dock (2 real capsules: Origin + Queue) -->
+      <g transform="translate(136, 306)">
+        <text x="96" y="-8" text-anchor="middle" class="t" font-size="9.5" fill="#7DD3FC">右下角悬浮 Liquid Fusion 胶囊（点击液态展开队列）</text>
+        <!-- Origin Capsule -->
+        <circle cx="88" cy="18" r="18" fill="#1E293B" fill-opacity="0.88" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.2"/>
+        <text x="88" y="22" text-anchor="middle" class="t" font-size="11" fill="#E2E8F0">⌖</text>
+        <!-- Queue Pill Capsule -->
+        <rect x="114" y="0" width="84" height="36" rx="18" fill="#1E293B" fill-opacity="0.90" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.3"/>
+        <text x="136" y="22.5" text-anchor="middle" class="t" font-size="12" fill="#7DD3FC">☰</text>
+        <text x="168" y="22" text-anchor="middle" class="mono" font-size="11.5" font-weight="700" fill="#F8FAFC">12</text>
+      </g>
+    </g>
+
+    <g transform="translate(-10, -12)">
+      <rect width="144" height="22" rx="11" fill="#8B5CF6"/>
+      <text x="72" y="14.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#FFFFFF">④ 资料库与队列胶囊</text>
+    </g>
+  </g>
+</svg>

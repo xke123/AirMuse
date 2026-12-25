@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 480" width="980" height="480" role="img" aria-label="乐志 macOS 四大平台原生差异化架构、顶栏三胶囊与歌词校对演示">
+  <defs>
+    <linearGradient id="bgM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0E17"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="cardM" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#151E32" stop-opacity="0.94"/>
+      <stop offset="100%" stop-color="#0D1424" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+
+  <style>
+    .t { font-family: -apple-system, "PingFang SC", "SF Pro Display", "Hiragino Sans GB", sans-serif; }
+    .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+    @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+    @keyframes glowRow { 0%, 100% { fill-opacity: 0.14; } 50% { fill-opacity: 0.28; } }
+    .caret { animation: blink 1.1s step-end infinite; }
+    .active-lyric { animation: glowRow 2.4s ease-in-out infinite; }
+  </style>
+
+  <!-- Canvas -->
+  <rect width="980" height="480" rx="18" fill="url(#bgM)"/>
+  <rect x="0.75" y="0.75" width="978.5" height="478.5" rx="17.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1.5"/>
+
+  <text x="32" y="38" class="t" font-size="17.5" font-weight="700" fill="#F8FAFC">多平台原生差异化适配 · 顶栏胶囊变形与歌词校对</text>
+  <text x="32" y="59" class="t" font-size="12" fill="#94A3B8">从主控底栏一键切换四大平台，每个平台保留独立持久化会话，并按各自内容结构原生呈现页签、侧栏与搜索体验</text>
+
+  <!-- ==================== TOP SECTION: 4 PLATFORMS REAL STRUCTURE ==================== -->
+  <!-- Card 1: Apple Music -->
+  <g transform="translate(30, 78)">
+    <rect width="222" height="156" rx="14" fill="url(#cardM)" stroke="#FA243C" stroke-opacity="0.48" stroke-width="1.2"/>
+    <rect x="12" y="12" width="88" height="22" rx="11" fill="#FA243C" fill-opacity="0.88"/>
+    <text x="56" y="26.5" text-anchor="middle" class="t" font-size="10.5" font-weight="700" fill="#FFFFFF">Apple Music</text>
+    <text x="108" y="26.5" class="t" font-size="10" fill="#FDA4AF">AMP + Web 引擎</text>
+
+    <!-- Real Tabs -->
+    <rect x="12" y="44" width="198" height="24" rx="12" fill="#0B1120"/>
+    <text x="111" y="59.5" text-anchor="middle" class="t" font-size="9.8" fill="#F8FAFC">主页 · 新发现 · 广播 · 资料库 · 歌单</text>
+
+    <g transform="translate(14, 82)" class="t" font-size="10.5" fill="#CBD5E1">
+      <text y="10">• 支持排行榜国家/地区切换</text>
+      <text y="30">• 搜索区分「Apple Music | 资料库」</text>
+      <text y="50">• 最佳结果独立侧栏 + 艺人主页</text>
+    </g>
+  </g>
+
+  <!-- Card 2: YouTube Music -->
+  <g transform="translate(263, 78)">
+    <rect width="222" height="156" rx="14" fill="url(#cardM)" stroke="#FF0033" stroke-opacity="0.45" stroke-width="1.2"/>
+    <rect x="12" y="12" width="96" height="22" rx="11" fill="#FF0033" fill-opacity="0.82"/>
+    <text x="60" y="26.5" text-anchor="middle" class="t" font-size="10.5" font-weight="700" fill="#FFFFFF">YouTube Music</text>
+    <text x="116" y="26.5" class="t" font-size="10" fill="#FCA5A5">独立持久会话</text>
+
+    <!-- Real Tabs -->
+    <rect x="12" y="44" width="198" height="24" rx="12" fill="#0B1120"/>
+    <text x="111" y="59.5" text-anchor="middle" class="t" font-size="10" fill="#F8FAFC">首页 · 探索 · 媒体库</text>
+
+    <g transform="translate(14, 82)" class="t" font-size="10.5" fill="#CBD5E1">
+      <text y="10">• 独立 Web 数据存储隔离登录</text>
+      <text y="30">• 探索 / 排行榜与个人媒体库联动</text>
+      <text y="50">• 自动关联曲库搜索与专辑详情</text>
+    </g>
+  </g>
+
+  <!-- Card 3: QQ Music -->
+  <g transform="translate(496, 78)">
+    <rect width="222" height="156" rx="14" fill="url(#cardM)" stroke="#10B981" stroke-opacity="0.45" stroke-width="1.2"/>
+    <rect x="12" y="12" width="66" height="22" rx="11" fill="#10B981" fill-opacity="0.85"/>
+    <text x="45" y="26.5" text-anchor="middle" class="t" font-size="10.5" font-weight="700" fill="#FFFFFF">QQ 音乐</text>
+    <text x="86" y="26.5" class="t" font-size="10" fill="#6EE7B7">中区流媒体适配</text>
+
+    <!-- Real Tabs -->
+    <rect x="12" y="44" width="198" height="24" rx="12" fill="#0B1120"/>
+    <text x="111" y="59.5" text-anchor="middle" class="t" font-size="9.8" fill="#F8FAFC">首页 · 新发现 · 歌单 · 雷达 · 我的</text>
+
+    <g transform="translate(14, 82)" class="t" font-size="10.5" fill="#CBD5E1">
+      <text y="10">• 左侧分组导航（热门歌单/新歌）</text>
+      <text y="30">• 顶栏直搜下拉热搜 Top 5 + 历史</text>
+      <text y="50">• 搜歌手直出名片头栏 + 单曲/专辑</text>
+    </g>
+  </g>
+
+  <!-- Card 4: NetEase Music -->
+  <g transform="translate(729, 78)">
+    <rect width="222" height="156" rx="14" fill="url(#cardM)" stroke="#EF4444" stroke-opacity="0.45" stroke-width="1.2"/>
+    <rect x="12" y="12" width="76" height="22" rx="11" fill="#EF4444" fill-opacity="0.85"/>
+    <text x="50" y="26.5" text-anchor="middle" class="t" font-size="10.5" font-weight="700" fill="#FFFFFF">网易云音乐</text>
+    <text x="96" y="26.5" class="t" font-size="10" fill="#FCA5A5">曲库 + 歌词源</text>
+
+    <!-- Real Tabs -->
+    <rect x="12" y="44" width="198" height="24" rx="12" fill="#0B1120"/>
+    <text x="111" y="59.5" text-anchor="middle" class="t" font-size="9.8" fill="#F8FAFC">首页 · 新发现 · 歌单 · 播客 · 我的</text>
+
+    <g transform="translate(14, 82)" class="t" font-size="10.5" fill="#CBD5E1">
+      <text y="10">• 热门推荐分类 / 每日推荐 / 私人 FM</text>
+      <text y="30">• 播客推荐节目 + 顶栏热搜直搜</text>
+      <text y="50">• 同时作为全平台公共歌词候选源</text>
+    </g>
+  </g>
+
+  <!-- ==================== BOTTOM LEFT: REAL 3-CAPSULE TOP BAR MODES ==================== -->
+  <g transform="translate(30, 250)">
+    <rect width="455" height="206" rx="15" fill="url(#cardM)" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <rect x="14" y="12" width="180" height="22" rx="11" fill="#6366F1" fill-opacity="0.28"/>
+    <text x="104" y="26.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#C7D2FE">资料库顶栏 · 三胶囊变形实景</text>
+
+    <!-- Search Mode (3 Liquid Glass Capsules) -->
+    <text x="16" y="54" class="t" font-size="10.5" fill="#94A3B8">搜索态（点放大镜变形为 3 枚独立玻璃胶囊，中区平台自动收起范围胶囊并弹出热搜）：</text>
+    <g transform="translate(16, 62)">
+      <!-- Back Capsule -->
+      <circle cx="15" cy="15" r="15" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.24"/>
+      <text x="15" y="19" text-anchor="middle" class="t" font-size="12" fill="#F8FAFC">‹</text>
+      <!-- Field Capsule -->
+      <rect x="38" y="0" width="232" height="30" rx="15" fill="#0B1120" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.3"/>
+      <text x="52" y="19" class="t" font-size="11.5" fill="#F8FAFC">🔍  周杰伦</text>
+      <rect x="114" y="9" width="1.8" height="13" fill="#38BDF8" class="caret"/>
+      <!-- Scope Capsule -->
+      <rect x="278" y="0" width="144" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.22"/>
+      <rect x="281" y="3" width="84" height="24" rx="12" fill="#FFFFFF" fill-opacity="0.20"/>
+      <text x="323" y="18.5" text-anchor="middle" class="t" font-size="9.8" font-weight="600" fill="#FFFFFF">Apple Music</text>
+      <text x="394" y="18.5" text-anchor="middle" class="t" font-size="9.8" fill="#CBD5E1">资料库</text>
+    </g>
+
+    <!-- Artist Mode (3 Liquid Glass Capsules) -->
+    <text x="16" y="114" class="t" font-size="10.5" fill="#94A3B8">艺人主页态（自动切换为「返回 | 艺人名 | 播放热门」三胶囊 + 左侧艺人名片头栏）：</text>
+    <g transform="translate(16, 122)">
+      <circle cx="15" cy="15" r="15" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.24"/>
+      <text x="15" y="19" text-anchor="middle" class="t" font-size="12" fill="#F8FAFC">‹</text>
+      <rect x="38" y="0" width="276" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.22"/>
+      <text x="176" y="19" text-anchor="middle" class="t" font-size="12" font-weight="700" fill="#F8FAFC">周杰伦 · 艺人详情</text>
+      <rect x="322" y="0" width="100" height="30" rx="15" fill="#38BDF8" fill-opacity="0.24" stroke="#38BDF8" stroke-opacity="0.55"/>
+      <text x="372" y="19" text-anchor="middle" class="t" font-size="10.5" font-weight="600" fill="#7DD3FC">▶ 播放热门</text>
+    </g>
+
+    <!-- Account Center note -->
+    <rect x="16" y="166" width="422" height="26" rx="8" fill="#0B1120" fill-opacity="0.75"/>
+    <text x="26" y="183" class="t" font-size="10.5" fill="#CBD5E1">🔑 账号管理统一收口在资料库外框顶栏「账号中心」，一处查看并登录四个平台</text>
+  </g>
+
+  <!-- ==================== BOTTOM RIGHT: LYRICS SYNC & SINGLE-LINE COLLAPSE ==================== -->
+  <g transform="translate(500, 250)">
+    <rect width="451" height="206" rx="15" fill="url(#cardM)" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <rect x="14" y="12" width="160" height="22" rx="11" fill="#0EA5E9" fill-opacity="0.24"/>
+    <text x="94" y="26.5" text-anchor="middle" class="t" font-size="11" font-weight="700" fill="#7DD3FC">桌面歌词校对与单行收起</text>
+
+    <!-- Full lyrics mini preview -->
+    <g transform="translate(14, 44)">
+      <rect width="423" height="96" rx="11" fill="#0B1120" stroke="#FFFFFF" stroke-opacity="0.14"/>
+      <text x="12" y="19" class="t" font-size="10" fill="#94A3B8">多源评分：LRCLIB + 网易云</text>
+      <rect x="196" y="6" width="42" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="217" y="18.5" text-anchor="middle" class="mono" font-size="9.5" fill="#E2E8F0">-0.5s</text>
+      <rect x="244" y="6" width="42" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.10"/>
+      <text x="265" y="18.5" text-anchor="middle" class="mono" font-size="9.5" fill="#E2E8F0">+0.5s</text>
+      <rect x="292" y="6" width="120" height="18" rx="9" fill="#38BDF8" fill-opacity="0.22" stroke="#38BDF8" stroke-opacity="0.48"/>
+      <text x="352" y="18.5" text-anchor="middle" class="t" font-size="9.5" fill="#7DD3FC">匹配 96% · 候选换源</text>
+
+      <rect x="24" y="34" width="375" height="28" rx="7" fill="#38BDF8" class="active-lyric"/>
+      <text x="211" y="52.5" text-anchor="middle" class="t" font-size="13.5" font-weight="700" fill="#F8FAFC">为你弹奏肖邦的夜曲 纪念我死去的爱情</text>
+      <text x="211" y="81" text-anchor="middle" class="t" font-size="10.5" fill="#94A3B8">滚动可预览前后歌词 · 点「回到当前歌词」立即归位</text>
+    </g>
+
+    <!-- Single-Line Mini Lyric Bar -->
+    <text x="225" y="155" text-anchor="middle" class="t" font-size="10" font-weight="700" fill="#38BDF8">↓ GPU 两段式收起为单行迷你歌词条</text>
+    <g transform="translate(14, 162)">
+      <rect width="423" height="32" rx="16" fill="#1E293B" fill-opacity="0.86" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.2"/>
+      <circle cx="22" cy="16" r="4" fill="#38BDF8"/>
+      <text x="211" y="20" text-anchor="middle" class="t" font-size="12.5" font-weight="700" fill="#F8FAFC">为你弹奏肖邦的夜曲 纪念我死去的爱情</text>
+      <text x="394" y="19.5" text-anchor="middle" class="t" font-size="9.5" fill="#94A3B8">展开</text>
+    </g>
+  </g>
+</svg>
